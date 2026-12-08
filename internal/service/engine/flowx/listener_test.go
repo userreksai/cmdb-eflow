@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Duke1616/eflow/internal/domain"
+	"github.com/Duke1616/eflow/internal/repository"
 	repomocks "github.com/Duke1616/eflow/internal/repository/mocks"
 	"github.com/Duke1616/eflow/pkg/flowx"
 	flowxModel "github.com/Duke1616/eflow/pkg/flowx/model"
@@ -101,7 +102,8 @@ func TestEventListener_OnEvent(t *testing.T) {
 			repo := repomocks.NewMockTicketRepository(ctrl)
 			tc.setupMock(repo)
 
-			listener := NewEventListener(repo)
+			tasks := &cancelTaskRepoStub{}
+			listener := NewEventListener(repo, tasks)
 			err := listener.OnEvent(context.Background(), tc.event)
 
 			if tc.wantErr {
@@ -117,9 +119,46 @@ func TestEventListener_OnEvent(t *testing.T) {
 }
 
 func TestEventListener_InterestIn(t *testing.T) {
-	listener := NewEventListener(nil)
+	listener := NewEventListener(nil, nil)
 	interests := listener.InterestIn()
 	assert.Contains(t, interests, flowx.EventProcessFinished)
 	assert.Contains(t, interests, flowx.EventProcessRejected)
 	assert.Contains(t, interests, flowx.EventProcessCancelled)
+}
+
+func TestEventListener_CancelsUnstartedTasks(t *testing.T) {
+	testCases := []struct {
+		name       string
+		eventType  flowx.EventType
+		wantStatus uint8
+	}{
+		{name: "流程办结取消残留任务", eventType: flowx.EventProcessFinished, wantStatus: domain.END.ToUint8()},
+		{name: "流程驳回终止取消残留任务", eventType: flowx.EventProcessRejected, wantStatus: domain.WITHDRAW.ToUint8()},
+		{name: "流程撤销取消残留任务", eventType: flowx.EventProcessCancelled, wantStatus: domain.WITHDRAW.ToUint8()},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			repo := repomocks.NewMockTicketRepository(ctrl)
+			repo.EXPECT().UpdateStatusByProcessInstance(gomock.Any(), domain.NewID("inst_1"), tc.wantStatus, gomock.Any()).
+				Return(nil)
+			tasks := &cancelTaskRepoStub{}
+
+			err := NewEventListener(repo, tasks).OnEvent(context.Background(),
+				flowx.Event{Type: tc.eventType, Instance: &flowxModel.Instance{ID: "inst_1"}})
+
+			assert.NoError(t, err)
+			assert.Equal(t, []string{domain.NewID("inst_1").String()}, tasks.cancelled)
+		})
+	}
+}
+
+type cancelTaskRepoStub struct {
+	repository.TaskRepository
+	cancelled []string
+}
+
+func (s *cancelTaskRepoStub) CancelUnstartedByInstance(_ context.Context, instanceID domain.ID, _ string) (int64, error) {
+	s.cancelled = append(s.cancelled, instanceID.String())
+	return 1, nil
 }

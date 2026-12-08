@@ -8,6 +8,7 @@ import (
 	"github.com/Duke1616/eflow/internal/domain"
 	"github.com/Duke1616/eiam/pkg/gormx"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Task 是流程自动化节点的持久化实体，不保存执行器配置和日志镜像。
@@ -76,6 +77,10 @@ type TaskDAO interface {
 	Skip(ctx context.Context, id int64, outcome, reason string) error
 	// ListReadyAfter 按 (scheduled_at, id) 游标分页查询已到计划时间的待提交任务。
 	ListReadyAfter(ctx context.Context, limit, afterScheduledAt, afterID int64) ([]Task, error)
+	// CancelUnstartedByInstance 流程结束后取消仍在等待/失败/阻塞的流程自动化任务，避免残留任务堵塞启动队列。
+	CancelUnstartedByInstance(ctx context.Context, instanceKey, reason string) (int64, error)
+	// ReleaseNextCompensation 当前没有进行中或失败的补偿任务时，放行排队中的下一个补偿任务。
+	ReleaseNextCompensation(ctx context.Context, ticketID int64) (bool, error)
 	// PinCodebookVersion 首次执行后固定代码模板版本（已固定时不覆盖）。
 	PinCodebookVersion(ctx context.Context, id, version int64) error
 }
@@ -221,7 +226,7 @@ func (g *gormTaskDAO) ListSucceededUnadvanced(ctx context.Context, limit, afterI
 	err := g.db.WithContext(ctx).
 		Scopes(gormx.IgnoreTenant()).
 		Where("status IN ? AND advanced_at = 0 AND id > ?",
-			[]uint8{domain.TaskStatusSuccess.ToUint8(), domain.TaskStatusSkipped.ToUint8()}, afterID).
+			[]int{int(domain.TaskStatusSuccess), int(domain.TaskStatusSkipped)}, afterID).
 		Order("id ASC").Limit(int(limit)).Find(&tasks).Error
 	return tasks, err
 }
@@ -237,8 +242,8 @@ func (g *gormTaskDAO) MarkAdvanced(ctx context.Context, id int64) error {
 func (g *gormTaskDAO) Skip(ctx context.Context, id int64, outcome, reason string) error {
 	result := g.db.WithContext(ctx).Model(&Task{}).
 		Where("id = ? AND execution_kind = ? AND status IN ?", id, string(domain.TaskExecutionProcess),
-			[]uint8{domain.TaskStatusFailed.ToUint8(), domain.TaskStatusBlocked.ToUint8(),
-				domain.TaskStatusCancelled.ToUint8()}).
+			[]int{int(domain.TaskStatusFailed), int(domain.TaskStatusBlocked),
+				int(domain.TaskStatusCancelled)}).
 		Updates(map[string]any{
 			"status": domain.TaskStatusSkipped.ToUint8(), "outcome": outcome,
 			"last_error": reason, "utime": time.Now().UnixMilli(),
@@ -260,6 +265,56 @@ func (g *gormTaskDAO) ListReadyAfter(ctx context.Context, limit, afterScheduledA
 		Where("(scheduled_at > ? OR (scheduled_at = ? AND id > ?))", afterScheduledAt, afterScheduledAt, afterID).
 		Order("scheduled_at ASC, id ASC").Limit(int(limit)).Find(&tasks).Error
 	return tasks, err
+}
+
+func (g *gormTaskDAO) CancelUnstartedByInstance(ctx context.Context, instanceKey, reason string) (int64, error) {
+	// 只处理流程任务：补偿任务由撤回状态机管理
+	result := g.db.WithContext(ctx).Model(&Task{}).
+		Scopes(gormx.IgnoreTenant()).
+		Where("instance_key = ? AND execution_kind = ? AND status IN ?", instanceKey,
+			string(domain.TaskExecutionProcess), []int{int(domain.TaskStatusWaiting),
+				int(domain.TaskStatusFailed), int(domain.TaskStatusBlocked)}).
+		Updates(map[string]any{
+			"status":     domain.TaskStatusCancelled.ToUint8(),
+			"last_error": reason, "utime": time.Now().UnixMilli(),
+		})
+	return result.RowsAffected, result.Error
+}
+
+func (g *gormTaskDAO) ReleaseNextCompensation(ctx context.Context, ticketID int64) (bool, error) {
+	released := false
+	err := g.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var compensations []Task
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("ticket_id = ? AND execution_kind = ?", ticketID, string(domain.TaskExecutionCompensation)).
+			Order("scheduled_at ASC, id ASC").Find(&compensations).Error; err != nil {
+			return err
+		}
+		var next *Task
+		for index := range compensations {
+			current := &compensations[index]
+			if current.Status == domain.TaskStatusSuccess.ToUint8() {
+				continue
+			}
+			if current.ScheduledAt < domain.CompensationGateAt ||
+				current.Status != domain.TaskStatusWaiting.ToUint8() {
+				// 还有补偿在执行、等待或失败待人工处理：保持顺序，不放行后续补偿
+				return nil
+			}
+			if next == nil {
+				next = current
+			}
+		}
+		if next == nil {
+			return nil
+		}
+		now := time.Now().UnixMilli()
+		result := tx.Model(&Task{}).Where("id = ? AND scheduled_at >= ?", next.ID, domain.CompensationGateAt).
+			Updates(map[string]any{"scheduled_at": now, "utime": now})
+		released = result.RowsAffected > 0
+		return result.Error
+	})
+	return released, err
 }
 
 func (g *gormTaskDAO) PinCodebookVersion(ctx context.Context, id, version int64) error {

@@ -106,6 +106,7 @@ type failureTaskRepoStub struct {
 	prepareRetry int
 	skipOutcome  string
 	blockReason  string
+	cancelled    int
 }
 
 func (s *failureTaskRepoStub) FindByID(context.Context, int64) (domain.Task, error) {
@@ -151,3 +152,37 @@ func (s *failureWorkflowStub) FindInstanceFlow(context.Context, int64, int, int,
 type notifierStub struct{ calls int }
 
 func (s *notifierStub) NotifyTaskAttention(context.Context, domain.Task, string) { s.calls++ }
+
+func (s *failureTaskRepoStub) CancelUnstartedByInstance(context.Context, domain.ID, string) (int64, error) {
+	s.cancelled++
+	return 1, nil
+}
+
+func TestStartTaskCancelsTaskOfClosedTicket(t *testing.T) {
+	testCases := []struct {
+		name          string
+		ticketStatus  domain.Status
+		kind          domain.TaskExecutionKind
+		wantCancelled bool
+	}{
+		{name: "工单已办结时取消残留任务", ticketStatus: domain.END, kind: domain.TaskExecutionProcess, wantCancelled: true},
+		{name: "工单已撤回时取消残留任务", ticketStatus: domain.WITHDRAW, kind: domain.TaskExecutionProcess, wantCancelled: true},
+		{name: "补偿任务不受影响", ticketStatus: domain.WITHDRAW, kind: domain.TaskExecutionCompensation},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			tasks := &failureTaskRepoStub{task: domain.Task{
+				ID: 1, TicketID: 7, Status: domain.TaskStatusWaiting, ExecutionKind: tc.kind,
+			}}
+			svc := &taskService{
+				tasks: tasks, tickets: &ticketServiceStub{ticket: domain.Ticket{Id: 7, Status: tc.ticketStatus}},
+			}
+
+			closed, err := svc.cancelIfProcessClosed(context.Background(), tasks.task)
+
+			require.NoError(t, err)
+			require.Equal(t, tc.wantCancelled, closed)
+			require.Equal(t, tc.wantCancelled, tasks.cancelled > 0)
+		})
+	}
+}

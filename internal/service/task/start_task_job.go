@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/Duke1616/eflow/internal/domain"
 	"github.com/gotomicro/ego/core/elog"
 	"golang.org/x/sync/errgroup"
 )
@@ -44,10 +45,27 @@ func (j *StartTaskJob) Start(ctx context.Context) {
 }
 
 func (j *StartTaskJob) run(ctx context.Context) error {
-	tasks, err := j.svc.ListReadyTasks(ctx, j.limit)
-	if err != nil {
-		return err
+	// 按 (scheduled_at, id) 游标翻页扫描全部到期任务：启动不了的任务（如等待人工处理前的异常数据）
+	// 不会永远占据第一页，导致后面新的延迟/定时任务饿死
+	var afterScheduledAt, afterID int64
+	for {
+		tasks, err := j.svc.ListReadyTasksAfter(ctx, j.limit, afterScheduledAt, afterID)
+		if err != nil {
+			return err
+		}
+		j.startBatch(ctx, tasks)
+		if int64(len(tasks)) < j.limit {
+			return nil
+		}
+		last := tasks[len(tasks)-1]
+		afterScheduledAt, afterID = last.ScheduledAt, last.ID
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 	}
+}
+
+func (j *StartTaskJob) startBatch(ctx context.Context, tasks []domain.Task) {
 	var group errgroup.Group
 	group.SetLimit(j.concurrency)
 	for _, task := range tasks {
@@ -62,5 +80,5 @@ func (j *StartTaskJob) run(ctx context.Context) error {
 			return nil
 		})
 	}
-	return group.Wait()
+	_ = group.Wait()
 }

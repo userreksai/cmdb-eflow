@@ -136,8 +136,8 @@ type Task struct {
 	CodebookVersion int64
 	// Outcome 推进流程时写入流程变量的结果：success / failure / skipped
 	Outcome string
-	CTime               int64
-	UTime               int64
+	CTime   int64
+	UTime   int64
 }
 
 // NewProcessTask 创建流程编排自动化任务实体。
@@ -238,19 +238,19 @@ const (
 
 // TaskAttempt 保存一次外部执行引用和 eflow 所需的业务快照。
 type TaskAttempt struct {
-	ID              int64
-	TenantID        int64
-	TaskID          int64
-	AttemptNo       int
-	RequestID       string
-	DefaultRunnerID int64
-	RunnerID        int64
+	ID                  int64
+	TenantID            int64
+	TaskID              int64
+	AttemptNo           int
+	RequestID           string
+	DefaultRunnerID     int64
+	RunnerID            int64
 	RouteRuleID         int64
 	ExecutionID         int64
 	MaxExecutionSeconds int64
 	// CodebookVersion 本次执行固定的代码模板版本（0 表示使用最新版本）
 	CodebookVersion int64
-	Status              AttemptStatus
+	Status          AttemptStatus
 	Input           TaskArgs
 	Output          string
 	Error           string
@@ -294,4 +294,13 @@ func (t *Task) ResolvedOutcome() string {
 // NeedsNewRound 再次进入节点时，已推进或已取消的旧任务不再复用，需要新建一轮执行
 func (t *Task) NeedsNewRound() bool {
 	return t.AdvancedAt > 0 || t.Status == TaskStatusCancelled
+}
+
+// CompensationGateAt 撤回补偿按"后执行的先回滚"顺序逐个执行：尚未轮到的补偿任务计划时间设为
+// CompensationGateAt + 序号（远未来，启动任务不会拉起），前一个补偿成功后再放行下一个。
+const CompensationGateAt int64 = 253402300799000 // 9999-12-31 23:59:59 UTC
+
+// IsGatedCompensation 补偿任务是否仍在等待前序补偿完成
+func (t *Task) IsGatedCompensation() bool {
+	return t.ExecutionKind == TaskExecutionCompensation && t.ScheduledAt >= CompensationGateAt
 }

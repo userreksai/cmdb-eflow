@@ -118,7 +118,7 @@ func (g *gormWithdrawalDAO) ActivateCompensations(ctx context.Context,
 		}
 		if err := normalTasks.
 			Updates(map[string]any{
-				"status": domain.TaskStatusCancelled.ToUint8(),
+				"status":     domain.TaskStatusCancelled.ToUint8(),
 				"last_error": "", "utime": now,
 			}).Error; err != nil {
 			return err
@@ -127,14 +127,21 @@ func (g *gormWithdrawalDAO) ActivateCompensations(ctx context.Context,
 			return nil
 		}
 		// execution_kind=COMPENSATION 同时充当激活标记，恢复任务重复执行时不会重置失败状态。
-		if err := tx.Model(&Task{}).
-			Where("ticket_id = ? AND node_id IN ? AND execution_kind <> ? AND status IN ?",
-				ticket.Id, nodeIDs, domain.TaskExecutionCompensation, pending).
-			Updates(map[string]any{
-				"status": domain.TaskStatusWaiting.ToUint8(),
-				"scheduled_at": now, "last_error": "", "utime": now,
-			}).Error; err != nil {
-			return err
+		// nodeIDs 已按"后执行的先回滚"排好序：只放行第一个，其余以 CompensationGateAt+序号 排队，前序成功后依次放行
+		for index, nodeID := range nodeIDs {
+			scheduledAt := now
+			if index > 0 {
+				scheduledAt = domain.CompensationGateAt + int64(index)
+			}
+			if err := tx.Model(&Task{}).
+				Where("ticket_id = ? AND node_id = ? AND execution_kind <> ? AND status IN ?",
+					ticket.Id, nodeID, domain.TaskExecutionCompensation, pending).
+				Updates(map[string]any{
+					"status":       domain.TaskStatusWaiting.ToUint8(),
+					"scheduled_at": scheduledAt, "last_error": "", "utime": now,
+				}).Error; err != nil {
+				return err
+			}
 		}
 		return tx.Model(&Task{}).
 			Where("ticket_id = ? AND node_id IN ?", ticket.Id, nodeIDs).

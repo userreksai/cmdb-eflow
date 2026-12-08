@@ -53,6 +53,10 @@ type TaskRepository interface {
 	Skip(ctx context.Context, id int64, outcome, reason string) error
 	// ListReadyAfter 按 (scheduled_at, id) 游标分页查询已到计划时间的待提交任务。
 	ListReadyAfter(ctx context.Context, limit, afterScheduledAt, afterID int64) ([]domain.Task, error)
+	// ReleaseNextCompensation 前序补偿完成后放行排队中的下一个补偿任务。
+	ReleaseNextCompensation(ctx context.Context, ticketID int64) (bool, error)
+	// CancelUnstartedByInstance 流程结束后取消未完成的流程自动化任务。
+	CancelUnstartedByInstance(ctx context.Context, instanceID domain.ID, reason string) (int64, error)
 }
 
 type taskRepository struct{ dao dao.TaskDAO }
@@ -208,6 +212,15 @@ func toTaskDomain(task dao.Task) domain.Task {
 
 func (r *taskRepository) Skip(ctx context.Context, id int64, outcome, reason string) error {
 	return r.dao.Skip(ctx, id, outcome, reason)
+}
+
+func (r *taskRepository) ReleaseNextCompensation(ctx context.Context, ticketID int64) (bool, error) {
+	return r.dao.ReleaseNextCompensation(ctx, ticketID)
+}
+
+func (r *taskRepository) CancelUnstartedByInstance(ctx context.Context, instanceID domain.ID,
+	reason string) (int64, error) {
+	return r.dao.CancelUnstartedByInstance(ctx, instanceID.String(), reason)
 }
 
 func (r *taskRepository) ListReadyAfter(ctx context.Context, limit, afterScheduledAt, afterID int64) ([]domain.Task, error) {

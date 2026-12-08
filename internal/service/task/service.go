@@ -68,8 +68,8 @@ type Service interface {
 	ReconcileTask(ctx context.Context, id int64) error
 	// MarkTaskAsAutoPassed 标记任务已经推进流程。
 	MarkTaskAsAutoPassed(ctx context.Context, id int64) error
-	// ListReadyTasks 查询已经到计划时间的任务。
-	ListReadyTasks(ctx context.Context, limit int64) ([]domain.Task, error)
+	// ListReadyTasksAfter 按 (scheduled_at, id) 游标分页查询已到计划时间的任务。
+	ListReadyTasksAfter(ctx context.Context, limit, afterScheduledAt, afterID int64) ([]domain.Task, error)
 	// ShouldAdvanceProcessTask 判断成功任务是否还需要推进活动流程，并返回关联工单绑定的流程引擎类型。
 	ShouldAdvanceProcessTask(ctx context.Context, id int64) (bool, domain.EngineType, error)
 	// AdvanceVariables 返回推进流程时写入实例变量的节点输出（{output_key: {...脚本结果, outcome}}），供网关条件引用。
@@ -201,7 +201,11 @@ func (s *taskService) StartTask(ctx context.Context, id int64) error {
 	if !task.IsWaiting() {
 		return nil
 	}
-	// 3. 准备并开启新执行尝试
+	// 3. 流程已结束的残留任务直接取消，避免长期占据启动队列（事件监听漏处理时的兜底）
+	if closed, closeErr := s.cancelIfProcessClosed(ctx, task); closeErr != nil || closed {
+		return closeErr
+	}
+	// 4. 准备并开启新执行尝试
 	return s.startNewAttempt(ctx, task)
 }
 
@@ -328,7 +332,23 @@ func (s *taskService) CompleteAttempt(ctx context.Context, requestID string,
 	if !status.IsTerminal() {
 		return domain.TaskAttempt{}, fmt.Errorf("执行尝试终态非法: %s", status)
 	}
-	return s.attempts.Complete(ctx, requestID, status, output, reason)
+	attempt, err := s.attempts.Complete(ctx, requestID, status, output, reason)
+	if err == nil && status == domain.AttemptStatusSuccess {
+		s.releaseNextCompensation(ctx, attempt.TaskID)
+	}
+	return attempt, err
+}
+
+// releaseNextCompensation 补偿任务成功后立即放行下一个排队的补偿（撤回恢复任务兜底重试）
+func (s *taskService) releaseNextCompensation(ctx context.Context, taskID int64) {
+	task, err := s.tasks.FindByID(ctx, taskID)
+	if err != nil || task.ExecutionKind != domain.TaskExecutionCompensation {
+		return
+	}
+	if _, err = s.tasks.ReleaseNextCompensation(tenantContext(ctx, task.TenantID), task.TicketID); err != nil {
+		s.logger.Warn("放行下一个撤回补偿任务失败，等待撤回恢复任务重试",
+			elog.Int64("taskID", taskID), elog.FieldErr(err))
+	}
 }
 
 func (s *taskService) ListTasksByStatusAfterID(ctx context.Context, status domain.TaskStatus,
@@ -441,8 +461,25 @@ func (s *taskService) MarkTaskAsAutoPassed(ctx context.Context, id int64) error 
 	return s.tasks.MarkAdvanced(ctx, id)
 }
 
-func (s *taskService) ListReadyTasks(ctx context.Context, limit int64) ([]domain.Task, error) {
-	return s.tasks.ListReady(ctx, limit)
+func (s *taskService) ListReadyTasksAfter(ctx context.Context, limit, afterScheduledAt,
+	afterID int64) ([]domain.Task, error) {
+	return s.tasks.ListReadyAfter(ctx, limit, afterScheduledAt, afterID)
+}
+
+// cancelIfProcessClosed 流程任务所属工单已办结或已撤回/终止时，取消该流程下所有未执行的任务
+func (s *taskService) cancelIfProcessClosed(ctx context.Context, task domain.Task) (bool, error) {
+	if task.ExecutionKind != domain.TaskExecutionProcess {
+		return false, nil
+	}
+	t, err := s.tickets.GetByID(ctx, task.TicketID)
+	if err != nil {
+		return false, s.taskError(task.ID, taskPreparationOperation, err)
+	}
+	if t.Status != domain.END && t.Status != domain.WITHDRAW {
+		return false, nil
+	}
+	_, err = s.tasks.CancelUnstartedByInstance(ctx, task.InstanceID, "工单已结束，自动化任务不再执行")
+	return true, err
 }
 
 func (s *taskService) ShouldAdvanceProcessTask(ctx context.Context, id int64) (bool, domain.EngineType, error) {

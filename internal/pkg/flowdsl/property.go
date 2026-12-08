@@ -196,6 +196,8 @@ type AutoTaskConfig struct {
 	RetryMax int `json:"retry_max,omitempty"`
 	// OnFailure 重试用尽后的处理：stop（默认，停在本节点等待人工处理）/ continue（忽略失败继续流转，outcome=failure）
 	OnFailure string `json:"on_failure,omitempty"`
+	// CompensateFailed 撤回时本节点执行失败（可能已执行一半）也触发补偿；默认只补偿执行成功的节点
+	CompensateFailed bool `json:"compensate_failed,omitempty"`
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

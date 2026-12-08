@@ -108,6 +108,12 @@ type plannerTaskRepositoryStub struct {
 	repository.TaskRepository
 	tasks            []domain.Task
 	listedInstanceID int64
+	released         []int64
+}
+
+func (s *plannerTaskRepositoryStub) ReleaseNextCompensation(_ context.Context, ticketID int64) (bool, error) {
+	s.released = append(s.released, ticketID)
+	return false, nil
 }
 
 func (s *plannerTaskRepositoryStub) ListByInstanceID(_ context.Context, offset, _ int64,
@@ -201,4 +207,44 @@ func (s *plannerWorkflowServiceStub) FindInstanceFlow(_ context.Context, _ int64
 			"edges": []map[string]any{},
 		},
 	}, nil
+}
+
+func TestCompensationCandidatesReverseOrder(t *testing.T) {
+	testCases := []struct {
+		name  string
+		tasks []domain.Task
+		want  []int64
+	}{
+		{
+			name: "后完成的先回滚，同一节点最新一轮在前",
+			tasks: []domain.Task{
+				{ID: 1, NodeID: "build", Status: domain.TaskStatusSuccess, CompensationNodeID: "c1", UTime: 100},
+				{ID: 2, NodeID: "deploy", Status: domain.TaskStatusSuccess, CompensationNodeID: "c2", UTime: 300},
+				{ID: 3, NodeID: "build", Status: domain.TaskStatusSuccess, CompensationNodeID: "c1", UTime: 500},
+			},
+			want: []int64{3, 2, 1},
+		},
+		{
+			name: "失败但已执行过的任务列为候选，未执行的与补偿任务本身排除",
+			tasks: []domain.Task{
+				{ID: 1, Status: domain.TaskStatusFailed, CompensationNodeID: "c1", CurrentAttemptID: 9, UTime: 200},
+				{ID: 2, Status: domain.TaskStatusFailed, CompensationNodeID: "c2", UTime: 300},
+				{ID: 3, Status: domain.TaskStatusWaiting, CompensationNodeID: "c3", UTime: 400},
+				{ID: 4, Status: domain.TaskStatusSuccess, CompensationNodeID: "c4", UTime: 500,
+					ExecutionKind: domain.TaskExecutionCompensation},
+				{ID: 5, Status: domain.TaskStatusSuccess, UTime: 600},
+			},
+			want: []int64{1},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := compensationCandidates(tc.tasks)
+			ids := make([]int64, 0, len(got))
+			for _, task := range got {
+				ids = append(ids, task.ID)
+			}
+			require.Equal(t, tc.want, ids)
+		})
+	}
 }

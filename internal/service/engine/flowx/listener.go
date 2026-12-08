@@ -14,13 +14,15 @@ import (
 // EventListener 监听 flowx 流程引擎广播的核心生命周期事件，联动业务工单状态
 type EventListener struct {
 	repo   repository.TicketRepository
+	tasks  repository.TaskRepository
 	logger *elog.Component
 }
 
 // NewEventListener 创建 flowx 事件监听器
-func NewEventListener(repo repository.TicketRepository) flowx.IEventListener {
+func NewEventListener(repo repository.TicketRepository, tasks repository.TaskRepository) flowx.IEventListener {
 	return &EventListener{
 		repo:   repo,
+		tasks:  tasks,
 		logger: elog.DefaultLogger,
 	}
 }
@@ -78,5 +80,24 @@ func (l *EventListener) OnEvent(ctx context.Context, evt flowx.Event) error {
 		l.logger.Info("flowx 事件处理: 流程已撤销", elog.String("instanceKey", instanceKey))
 	}
 
+	l.cancelUnstartedTasks(safeCtx, instanceKey)
 	return nil
+}
+
+// cancelUnstartedTasks 流程已结束（办结、驳回终止、撤销）时，取消仍在等待/失败/阻塞的流程自动化任务：
+// 这些任务已不可能再执行，残留会长期占据启动队列头部，导致新的延迟/定时任务无法启动
+func (l *EventListener) cancelUnstartedTasks(ctx context.Context, instanceKey string) {
+	if l.tasks == nil {
+		return
+	}
+	count, err := l.tasks.CancelUnstartedByInstance(ctx, domain.NewID(instanceKey), "流程已结束，自动化任务不再执行")
+	if err != nil {
+		l.logger.Error("flowx 事件处理: 取消流程残留自动化任务失败",
+			elog.String("instanceKey", instanceKey), elog.FieldErr(err))
+		return
+	}
+	if count > 0 {
+		l.logger.Info("flowx 事件处理: 已取消流程残留自动化任务",
+			elog.String("instanceKey", instanceKey), elog.Int64("count", count))
+	}
 }

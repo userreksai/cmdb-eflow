@@ -3,6 +3,7 @@ package withdrawal
 import (
 	"context"
 	"fmt"
+	"sort"
 
 	"github.com/Duke1616/eflow/internal/domain"
 	"github.com/Duke1616/eflow/internal/pkg/flowdsl"
@@ -12,6 +13,7 @@ import (
 	ticketSvc "github.com/Duke1616/eflow/internal/service/ticket"
 	workflowSvc "github.com/Duke1616/eflow/internal/service/workflow"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
+	"github.com/samber/lo"
 )
 
 // CompensationTarget 是成功动作在流程撤回时需要执行的补偿节点。
@@ -58,29 +60,12 @@ func (p *compensationPlanner) Build(ctx context.Context, instanceID domain.ID) (
 	if err != nil {
 		return CompensationPlan{}, err
 	}
-
-	seen := make(map[string]struct{})
-	targetIDs := make([]string, 0)
-	var source *domain.Task
-	for i := range tasks {
-		current := &tasks[i]
-		if current.Status != domain.TaskStatusSuccess || current.CompensationNodeID == "" {
-			continue
-		}
-		if _, ok := seen[current.CompensationNodeID]; ok {
-			continue
-		}
-		seen[current.CompensationNodeID] = struct{}{}
-		targetIDs = append(targetIDs, current.CompensationNodeID)
-		if source == nil {
-			source = current
-		}
-	}
-	if source == nil {
+	candidates := compensationCandidates(tasks)
+	if len(candidates) == 0 {
 		return CompensationPlan{}, nil
 	}
 
-	ticket, err := p.tickets.GetByID(ctx, source.TicketID)
+	ticket, err := p.tickets.GetByID(ctx, candidates[0].TicketID)
 	if err != nil {
 		return CompensationPlan{}, err
 	}
@@ -103,14 +88,57 @@ func (p *compensationPlanner) Build(ctx context.Context, instanceID domain.ID) (
 	}
 
 	plan := CompensationPlan{TicketID: ticket.Id, TenantID: ticket.TenantID}
-	for _, nodeID := range targetIDs {
-		node, ok := graph.GetNode(nodeID)
-		if !ok {
-			return CompensationPlan{}, fmt.Errorf("查询补偿节点 %s 失败: 节点不存在", nodeID)
+	seen := make(map[string]struct{})
+	for _, source := range candidates {
+		if source.Status != domain.TaskStatusSuccess && !compensatesFailure(graph, source.NodeID) {
+			continue
 		}
-		plan.Targets = append(plan.Targets, CompensationTarget{NodeID: nodeID, NodeName: node.Name})
+		if _, ok := seen[source.CompensationNodeID]; ok {
+			continue
+		}
+		seen[source.CompensationNodeID] = struct{}{}
+		node, ok := graph.GetNode(source.CompensationNodeID)
+		if !ok {
+			return CompensationPlan{}, fmt.Errorf("查询补偿节点 %s 失败: 节点不存在", source.CompensationNodeID)
+		}
+		plan.Targets = append(plan.Targets, CompensationTarget{NodeID: source.CompensationNodeID, NodeName: node.Name})
 	}
 	return plan, nil
+}
+
+// compensationCandidates 选出需要考虑补偿的流程任务，并按 Saga 惯例"后执行的先回滚"排序：
+// 完成时间倒序（同一节点多轮执行时最新一轮在前）。失败但已实际执行过的任务也列入，
+// 是否补偿由节点 compensate_failed 配置决定。
+func compensationCandidates(tasks []domain.Task) []domain.Task {
+	candidates := lo.Filter(tasks, func(t domain.Task, _ int) bool {
+		if t.CompensationNodeID == "" || t.ExecutionKind == domain.TaskExecutionCompensation {
+			return false
+		}
+		switch t.Status {
+		case domain.TaskStatusSuccess:
+			return true
+		case domain.TaskStatusFailed, domain.TaskStatusBlocked, domain.TaskStatusCancelled:
+			return t.CurrentAttemptID > 0
+		default:
+			return false
+		}
+	})
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].UTime != candidates[j].UTime {
+			return candidates[i].UTime > candidates[j].UTime
+		}
+		return candidates[i].ID > candidates[j].ID
+	})
+	return candidates
+}
+
+func compensatesFailure(graph flowdsl.IGraph, nodeID string) bool {
+	node, ok := graph.GetNode(nodeID)
+	if !ok {
+		return false
+	}
+	cfg, isAuto := node.AsAutoTask()
+	return isAuto && cfg.CompensateFailed
 }
 
 func (p *compensationPlanner) Apply(ctx context.Context, instanceID domain.ID, plan CompensationPlan) error {
@@ -125,6 +153,13 @@ func (p *compensationPlanner) Apply(ctx context.Context, instanceID domain.ID, p
 	}
 	if err := p.withdrawalRepo.ActivateCompensations(ctx, instanceID, nodeIDs); err != nil {
 		return fmt.Errorf("激活撤回补偿任务失败: %w", err)
+	}
+	if len(nodeIDs) == 0 {
+		return nil
+	}
+	// 兜底：补偿成功回调时放行失败的情况，由撤回恢复任务重试放行下一个补偿
+	if _, err := p.taskRepo.ReleaseNextCompensation(ctx, plan.TicketID); err != nil {
+		return fmt.Errorf("放行下一个撤回补偿任务失败: %w", err)
 	}
 	return nil
 }

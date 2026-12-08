@@ -286,7 +286,7 @@ func TestCompleteAttemptValidatesTerminalIdentity(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			attempts := &attemptRepositoryStub{}
-			svc := &taskService{attempts: attempts}
+			svc := &taskService{attempts: attempts, tasks: &taskRepositoryStub{task: activeTask(domain.TaskStatusRunning)}}
 			_, err := svc.CompleteAttempt(context.Background(), testCase.requestID, testCase.status, "", "")
 			if testCase.wantErr == "" {
 				require.NoError(t, err)
@@ -312,6 +312,7 @@ func TestCompleteAttemptFinalizesSuccessfulCompensation(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, domain.AttemptStatusSuccess, attempt.Status)
+	require.Equal(t, []int64{0}, tasks.releasedTickets, "补偿成功后立即放行下一个排队的补偿")
 }
 
 func TestReconcileTaskUsesPersistedExecutionState(t *testing.T) {
@@ -356,6 +357,7 @@ func currentAttempt(executionID int64) domain.TaskAttempt {
 
 type taskRepositoryStub struct {
 	repository.TaskRepository
+	releasedTickets   []int64
 	task              domain.Task
 	findByID          []domain.Task
 	findByIDCalls     int
@@ -491,4 +493,9 @@ type ticketServiceStub struct {
 
 func (s *ticketServiceStub) GetByID(context.Context, int64) (domain.Ticket, error) {
 	return s.ticket, nil
+}
+
+func (s *taskRepositoryStub) ReleaseNextCompensation(_ context.Context, ticketID int64) (bool, error) {
+	s.releasedTickets = append(s.releasedTickets, ticketID)
+	return true, nil
 }
