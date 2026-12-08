@@ -17,12 +17,14 @@ func ConvertEdges(edges []flowdsl.Edge) []model.EdgeSpec {
 		}
 
 		edgeSpec := model.EdgeSpec{
-			Source: e.Source,
-			Target: e.Target,
+			Source:  e.Source,
+			Target:  e.Target,
+			Default: e.IsDefault,
 		}
 
 		rawExpr := strings.TrimSpace(e.Expression)
-		if rawExpr != "" && rawExpr != "1 = 1" && rawExpr != "true" {
+		// 默认分支不带条件：是否放行由同源其它连线的求值结果决定
+		if !e.IsDefault && rawExpr != "" && rawExpr != "1 = 1" && rawExpr != "true" {
 			// 条件树无法用 DTO 表达时（Expr 兜底节点）RuleGroup 为 nil，由 Condition 原文承载
 			edgeSpec.RuleGroup = rule.ToGroup(rule.Parse(rawExpr))
 			edgeSpec.Condition = rawExpr

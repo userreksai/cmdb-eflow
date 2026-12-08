@@ -426,7 +426,7 @@ func (s *attemptRepositoryStub) FindByID(context.Context, int64) (domain.TaskAtt
 	return s.attempt, nil
 }
 
-func (s *attemptRepositoryStub) BindExecution(_ context.Context, _ int64, executionID int64) error {
+func (s *attemptRepositoryStub) BindExecution(_ context.Context, _ int64, executionID int64, _ int64) error {
 	s.boundExecutionID = executionID
 	return nil
 }
@@ -457,6 +457,7 @@ func (s *attemptRepositoryStub) Complete(_ context.Context, _ string, status dom
 type etaskClientStub struct {
 	etaskclient.Client
 	executionID           int64
+	codebookVersion       int64
 	err                   error
 	calls                 int
 	received              domain.TaskAttempt
@@ -481,11 +482,11 @@ func (s *etaskClientStub) TerminateExecution(ctx context.Context, executionID in
 	return s.terminateErr
 }
 
-func (s *etaskClientStub) Dispatch(ctx context.Context, attempt domain.TaskAttempt) (int64, error) {
+func (s *etaskClientStub) Dispatch(ctx context.Context, attempt domain.TaskAttempt) (etaskclient.Dispatched, error) {
 	s.calls++
 	s.received = attempt
 	s.tenantID = ctxutil.GetTenantID(ctx).Int64()
-	return s.executionID, s.err
+	return etaskclient.Dispatched{ExecutionID: s.executionID, CodebookVersion: s.codebookVersion}, s.err
 }
 
 func (s *etaskClientStub) Find(context.Context, int64) (etaskclient.Execution, error) {

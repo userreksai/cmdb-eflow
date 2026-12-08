@@ -65,7 +65,7 @@ func (p *scriptProvider) Send(ctx context.Context, n notification.Notification) 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.cfg.Timeout)
 	defer cancel()
 
-	executionID, err := p.dispatcher.Dispatch(ctx, domain.TaskAttempt{
+	dispatched, err := p.dispatcher.Dispatch(ctx, domain.TaskAttempt{
 		RequestID:           RequestIDPrefix + uuid.NewString(),
 		RunnerID:            p.cfg.RunnerID,
 		MaxExecutionSeconds: p.cfg.MaxExecutionSeconds,
@@ -75,7 +75,7 @@ func (p *scriptProvider) Send(ctx context.Context, n notification.Notification) 
 		return notification.NewErrorResponse(string(notification.ErrorCodeServiceUnavailable), err.Error()),
 			fmt.Errorf("%w: 提交通知脚本失败: %v", notification.ErrNotificationUnavailable, err)
 	}
-	return notification.NewSuccessResponse(executionID, "SUBMITTED"), nil
+	return notification.NewSuccessResponse(dispatched.ExecutionID, "SUBMITTED"), nil
 }
 
 // BuildPayload 构造通知脚本接收的参数（脚本从 args 中读取，JSON 结构见 docs/notify-script.md）。

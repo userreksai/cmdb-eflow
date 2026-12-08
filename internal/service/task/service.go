@@ -70,6 +70,10 @@ type Service interface {
 	ListReadyTasks(ctx context.Context, limit int64) ([]domain.Task, error)
 	// ShouldAdvanceProcessTask 判断成功任务是否还需要推进活动流程，并返回关联工单绑定的流程引擎类型。
 	ShouldAdvanceProcessTask(ctx context.Context, id int64) (bool, domain.EngineType, error)
+	// AdvanceVariables 返回推进流程时写入实例变量的节点输出（{output_key: {...脚本结果, outcome}}），供网关条件引用。
+	AdvanceVariables(ctx context.Context, task domain.Task) (domain.Variables, error)
+	// BlockUnadvanced 已完成但无法推进流程（如网关无匹配分支）的任务转为阻塞，等待人工重试或跳过。
+	BlockUnadvanced(ctx context.Context, id int64, reason string) error
 }
 
 type taskService struct {
@@ -120,10 +124,15 @@ func (s *taskService) CreateTask(ctx context.Context, ticketID int64,
 
 	ctx = tenantContext(ctx, ticket.TenantID)
 	existing, err := s.tasks.FindByTicketNode(ctx, ticketID, nodeID)
-	if err == nil {
+	round := 1
+	switch {
+	case err == nil && !existing.NeedsNewRound():
+		// 同一次进入节点的重复回调：幂等返回
 		return existing, nil
-	}
-	if !errors.Is(err, repository.ErrTaskNotFound) {
+	case err == nil:
+		// 驳回后再次进入该节点：上一轮已推进（或已取消），新建一轮重新执行脚本，旧记录保留用于追溯
+		round = existing.Round + 1
+	case !errors.Is(err, repository.ErrTaskNotFound):
 		return domain.Task{}, err
 	}
 
@@ -144,6 +153,7 @@ func (s *taskService) CreateTask(ctx context.Context, ticketID int64,
 	}
 
 	task := domain.NewProcessTask(ticket.TenantID, ticketID, instanceID, nodeID, nodeName, version)
+	task.Round = round
 	definition, err := s.prepareTaskDefinition(ctx, task, ticket)
 	task.Schedule(definition.scheduledAt, definition.compensationNodeID)
 	if err != nil {
@@ -213,7 +223,7 @@ func (s *taskService) startNewAttempt(ctx context.Context, task domain.Task) err
 }
 
 func (s *taskService) submitAttempt(ctx context.Context, attempt domain.TaskAttempt) error {
-	executionID, err := s.etask.Dispatch(ctx, attempt)
+	dispatched, err := s.etask.Dispatch(ctx, attempt)
 	if err != nil {
 		var stateErr error
 		if errors.Is(err, etaskclient.ErrRejected) {
@@ -227,7 +237,7 @@ func (s *taskService) submitAttempt(ctx context.Context, attempt domain.TaskAtte
 		}
 		return err
 	}
-	return s.attempts.BindExecution(ctx, attempt.ID, executionID)
+	return s.attempts.BindExecution(ctx, attempt.ID, dispatched.ExecutionID, dispatched.CodebookVersion)
 }
 
 func (s *taskService) RetryTask(ctx context.Context, id int64) error {
@@ -444,6 +454,10 @@ func (s *taskService) ReconcileTask(ctx context.Context, id int64) error {
 
 func (s *taskService) MarkTaskAsAutoPassed(ctx context.Context, id int64) error {
 	return s.tasks.MarkAdvanced(ctx, id)
+}
+
+func (s *taskService) BlockUnadvanced(ctx context.Context, id int64, reason string) error {
+	return s.tasks.BlockUnadvanced(ctx, id, reason)
 }
 
 func (s *taskService) ListReadyTasks(ctx context.Context, limit int64) ([]domain.Task, error) {

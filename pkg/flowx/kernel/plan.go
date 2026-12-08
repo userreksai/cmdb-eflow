@@ -13,6 +13,8 @@ type Edge struct {
 	Source string
 	Target string
 	Rule   rule.Condition
+	// Default 默认分支：仅当同源其它出边全部不命中时放行
+	Default bool
 }
 
 // ExecutionPlan 流程只读执行拓扑（纯内存索引结构，线程安全）
@@ -40,7 +42,7 @@ func NewExecutionPlan(def model.ProcessDefinition) *ExecutionPlan {
 		}
 	}
 	for _, e := range def.Edges {
-		edge := Edge{Source: e.Source, Target: e.Target, Rule: rule.FromGroup(e.RuleGroup)}
+		edge := Edge{Source: e.Source, Target: e.Target, Rule: rule.FromGroup(e.RuleGroup), Default: e.Default}
 		if edge.Rule == nil {
 			// 存量兼容：早期编译产物只落了 condition 没有 rule_group，用原文补编译一次。
 			// 标准模式必须原文直送 expr：走 Parse 会重新套上方言适配与宽松比较，落库往返后语义就翻了。

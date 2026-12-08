@@ -27,6 +27,7 @@ type TaskAttempt struct {
 	RouteRuleID         int64                           `gorm:"column:route_rule_id;type:bigint;not null;default:0;index;comment:'命中的 Runner 路由规则 ID，0 表示默认路由'"`
 	ExecutionID         sql.NullInt64                   `gorm:"column:execution_id;type:bigint;uniqueIndex;comment:'etask 执行 ID'"`
 	MaxExecutionSeconds int64                           `gorm:"column:max_execution_seconds;type:bigint;not null;default:0;comment:'最大执行超时时间(秒)'"`
+	CodebookVersion     int64                           `gorm:"column:codebook_version;type:bigint;not null;default:0;comment:'本次执行使用的代码模板版本'"`
 	Status              string                          `gorm:"column:status;type:varchar(24);not null;index;comment:'执行尝试状态'"`
 	Input           sqlx.JsonField[domain.TaskArgs] `gorm:"column:input;type:json;comment:'业务输入快照'"`
 	Output          string                          `gorm:"column:output;type:mediumtext;comment:'结构化执行输出'"`
@@ -46,7 +47,7 @@ type TaskAttemptDAO interface {
 	Begin(ctx context.Context, taskID int64, decision domain.RunnerRouteDecision,
 		input domain.TaskArgs) (TaskAttempt, error)
 	// BindExecution 绑定 etask 执行 ID，并将任务和尝试置为运行中。
-	BindExecution(ctx context.Context, attemptID, executionID int64) error
+	BindExecution(ctx context.Context, attemptID, executionID, codebookVersion int64) error
 	// RecordSubmissionError 记录结果不确定的提交错误，等待使用相同请求标识重试。
 	RecordSubmissionError(ctx context.Context, attemptID int64, reason string) error
 	// RejectSubmission 记录 etask 明确拒绝的提交并阻塞当前任务。
@@ -112,6 +113,7 @@ func (g *gormTaskAttemptDAO) Begin(ctx context.Context, taskID int64,
 			RunnerID:            decision.SelectedRunnerID,
 			RouteRuleID:         decision.RuleID,
 			MaxExecutionSeconds: decision.MaxExecutionSeconds,
+			CodebookVersion:     task.CodebookVersion,
 			Status:              string(domain.AttemptStatusSubmitting),
 			Input:               sqlx.JsonField[domain.TaskArgs]{Val: input, Valid: true},
 			CTime:               now,
@@ -128,7 +130,7 @@ func (g *gormTaskAttemptDAO) Begin(ctx context.Context, taskID int64,
 	return attempt, err
 }
 
-func (g *gormTaskAttemptDAO) BindExecution(ctx context.Context, attemptID, executionID int64) error {
+func (g *gormTaskAttemptDAO) BindExecution(ctx context.Context, attemptID, executionID, codebookVersion int64) error {
 	now := time.Now().UnixMilli()
 	return g.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		_, attempt, err := lockTaskAndAttemptByID(tx, attemptID)
@@ -141,6 +143,14 @@ func (g *gormTaskAttemptDAO) BindExecution(ctx context.Context, attemptID, execu
 		updates := map[string]any{"execution_id": executionID, "error_message": "", "utime": now}
 		if attempt.SubmittedAt == 0 {
 			updates["submitted_at"] = now
+		}
+		if codebookVersion > 0 {
+			updates["codebook_version"] = codebookVersion
+			// 固定版本：同一任务后续重试复用首次执行的代码
+			if err := tx.Model(&Task{}).Where("id = ? AND codebook_version = 0", attempt.TaskID).
+				Update("codebook_version", codebookVersion).Error; err != nil {
+				return err
+			}
 		}
 		if !domain.AttemptStatus(attempt.Status).IsTerminal() {
 			updates["status"] = domain.AttemptStatusRunning

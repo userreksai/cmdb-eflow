@@ -1,6 +1,12 @@
 package flowdsl
 
-import "github.com/samber/lo"
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/samber/lo"
+)
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 节点类型值对象
@@ -176,13 +182,20 @@ type ScheduleConfig struct {
 
 // AutoTaskConfig 自动化节点专属执行规格（彻底移除废弃的 is_timing 等历史字段）
 type AutoTaskConfig struct {
-	CodebookID         int64           `json:"codebook_id"`                    // 绑定的自动化执行脚本 ID
-	RunnerID           int64           `json:"runner_id"`                      // 指定的执行节点 Runner ID
-	NotifyMethod       []int64         `json:"notify_method,omitempty"`        // 执行后通知渠道
-	IsNotify           bool            `json:"is_notify"`                      // 是否开启消息提醒
-	Schedule           *ScheduleConfig `json:"schedule,omitempty"`             // 任务延期或计划调度配置
-	CompensationNodeID string          `json:"compensation_node_id,omitempty"` // 撤回时的补偿冲正节点 ID
-	MaxExecutionSeconds int64          `json:"max_execution_seconds,omitempty"` // 任务最大执行超时时间（秒），<= 0 使用系统默认兜底
+	CodebookID          int64           `json:"codebook_id"`                     // 绑定的自动化执行脚本 ID
+	RunnerID            int64           `json:"runner_id"`                       // 指定的执行节点 Runner ID
+	NotifyMethod        []int64         `json:"notify_method,omitempty"`         // 执行后通知渠道
+	IsNotify            bool            `json:"is_notify"`                       // 是否开启消息提醒
+	Schedule            *ScheduleConfig `json:"schedule,omitempty"`              // 任务延期或计划调度配置
+	CompensationNodeID  string          `json:"compensation_node_id,omitempty"`  // 撤回时的补偿冲正节点 ID
+	MaxExecutionSeconds int64           `json:"max_execution_seconds,omitempty"` // 任务最大执行超时时间（秒），<= 0 使用系统默认兜底
+	// OutputKey 脚本输出写入流程变量时使用的键名（默认节点 ID）：网关可按 <output_key>.<字段> 判断，
+	// 后续自动化节点的脚本入参中也会带上 <output_key> 对象
+	OutputKey string `json:"output_key,omitempty"`
+	// RetryMax 失败后系统自动重试的次数，默认 0（不自动重试，避免非幂等脚本被重复执行）
+	RetryMax int `json:"retry_max,omitempty"`
+	// OnFailure 重试用尽后的处理：stop（默认，停在本节点等待人工处理）/ continue（忽略失败继续流转，outcome=failure）
+	OnFailure string `json:"on_failure,omitempty"`
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -239,4 +252,60 @@ type Edge struct {
 	Expression string `json:"expression,omitempty"` // 条件网关跳转表达式（如 "${amount} > 100"）
 	IsPass     bool   `json:"is_pass,omitempty"`    // 详情回显点亮标记：当前连线是否已流转通过
 	IsSkipped  bool   `json:"is_skipped,omitempty"` // 详情回显跳过标记：当前连线分支是否因条件未满足跳过
+	IsDefault  bool   `json:"is_default,omitempty"` // 默认分支：同源其它连线条件都不命中时走这条
+}
+
+// 失败策略
+const (
+	OnFailureStop     = "stop"
+	OnFailureContinue = "continue"
+)
+
+// MaxAutoRetry 自动重试次数上限，防止配置过大造成雪崩
+const MaxAutoRetry = 5
+
+// outputKeyPattern 输出键需能作为表达式标识符与脚本参数键使用
+var outputKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// ResolveOutputKey 返回脚本输出在流程变量中的键名，未配置时使用节点 ID（节点 ID 不是合法标识符时做替换）
+func (c AutoTaskConfig) ResolveOutputKey(nodeID string) string {
+	if key := strings.TrimSpace(c.OutputKey); key != "" {
+		return key
+	}
+	var b strings.Builder
+	for i, r := range nodeID {
+		switch {
+		case r == '_' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'):
+			b.WriteRune(r)
+		case r >= '0' && r <= '9':
+			if i == 0 {
+				b.WriteByte('_')
+			}
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
+}
+
+// ContinueOnFailure 失败（重试用尽）后是否继续流转
+func (c AutoTaskConfig) ContinueOnFailure() bool {
+	return strings.EqualFold(strings.TrimSpace(c.OnFailure), OnFailureContinue)
+}
+
+// ValidateExecutionPolicy 校验输出键、重试次数与失败策略
+func (c AutoTaskConfig) ValidateExecutionPolicy() error {
+	if key := strings.TrimSpace(c.OutputKey); key != "" && !outputKeyPattern.MatchString(key) {
+		return fmt.Errorf("输出变量名 %q 只能包含字母、数字、下划线且不能以数字开头", key)
+	}
+	if c.RetryMax < 0 || c.RetryMax > MaxAutoRetry {
+		return fmt.Errorf("自动重试次数必须在 0 到 %d 之间", MaxAutoRetry)
+	}
+	switch strings.ToLower(strings.TrimSpace(c.OnFailure)) {
+	case "", OnFailureStop, OnFailureContinue:
+		return nil
+	default:
+		return fmt.Errorf("不支持的失败策略 %q", c.OnFailure)
+	}
 }

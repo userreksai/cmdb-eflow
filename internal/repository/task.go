@@ -24,6 +24,8 @@ type TaskRepository interface {
 	FindByProcessNode(ctx context.Context, processInstanceID int64, nodeID string) (domain.Task, error)
 	// Block 将任务置为需要人工处理的阻塞状态。
 	Block(ctx context.Context, id int64, reason string) error
+	// BlockUnadvanced 已完成但无法推进流程的任务转为阻塞。
+	BlockUnadvanced(ctx context.Context, id int64, reason string) error
 	// PrepareRetry 将失败或阻塞任务置为等待重试状态。
 	PrepareRetry(ctx context.Context, id int64) error
 	// List 分页查询任务。
@@ -47,6 +49,10 @@ type TaskRepository interface {
 	ListSucceededUnadvanced(ctx context.Context, limit, afterID int64) ([]domain.Task, error)
 	// MarkAdvanced 标记任务已经推进流程。
 	MarkAdvanced(ctx context.Context, id int64) error
+	// Skip 将失败/阻塞/已取消的流程任务标记为已跳过（outcome 写入流程变量）。
+	Skip(ctx context.Context, id int64, outcome, reason string) error
+	// ListReadyAfter 按 (scheduled_at, id) 游标分页查询已到计划时间的待提交任务。
+	ListReadyAfter(ctx context.Context, limit, afterScheduledAt, afterID int64) ([]domain.Task, error)
 }
 
 type taskRepository struct{ dao dao.TaskDAO }
@@ -57,11 +63,12 @@ func NewTaskRepository(taskDAO dao.TaskDAO) TaskRepository {
 }
 
 func (r *taskRepository) FindOrCreate(ctx context.Context, task domain.Task) (domain.Task, bool, error) {
+	// 只复用同一轮次（或更新轮次）的记录；新一轮由调用方显式指定 Round
 	entity, err := r.dao.FindByTicketNode(ctx, task.TicketID, task.NodeID)
-	if err == nil {
+	if err == nil && entity.Round >= task.Round {
 		return toTaskDomain(entity), false, nil
 	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return domain.Task{}, false, err
 	}
 	created, err := r.dao.Create(ctx, toTaskEntity(task))
@@ -91,6 +98,10 @@ func (r *taskRepository) FindByProcessNode(ctx context.Context, processInstanceI
 	nodeID string) (domain.Task, error) {
 	entity, err := r.dao.FindByProcessNode(ctx, processInstanceID, nodeID)
 	return toTaskDomain(entity), err
+}
+
+func (r *taskRepository) BlockUnadvanced(ctx context.Context, id int64, reason string) error {
+	return r.dao.BlockUnadvanced(ctx, id, reason)
 }
 
 func (r *taskRepository) Block(ctx context.Context, id int64, reason string) error {
@@ -158,14 +169,15 @@ func mapTasks(entities []dao.Task) []domain.Task {
 func toTaskEntity(task domain.Task) dao.Task {
 	return dao.Task{
 		ID: task.ID, TenantID: task.TenantID, TicketID: task.TicketID,
-		InstanceKey:        task.InstanceID.String(),
-		NodeID:             task.NodeID,
-		NodeName:           task.NodeName, ProcessVersion: task.ProcessVersion,
+		InstanceKey: task.InstanceID.String(),
+		NodeID:      task.NodeID,
+		NodeName:    task.NodeName, ProcessVersion: task.ProcessVersion,
 		Status: task.Status.ToUint8(), ScheduledAt: task.ScheduledAt,
 		ExecutionKind:      string(task.ExecutionKind),
 		CompensationNodeID: task.CompensationNodeID,
 		CurrentAttemptID:   task.CurrentAttemptID, AdvancedAt: task.AdvancedAt,
-		LastError:          task.LastError, CTime: task.CTime, UTime: task.UTime,
+		LastError: task.LastError, CTime: task.CTime, UTime: task.UTime,
+		Round: max(task.Round, 1), CodebookVersion: task.CodebookVersion, Outcome: task.Outcome,
 	}
 }
 
@@ -173,20 +185,32 @@ func toTaskDomain(task dao.Task) domain.Task {
 	instID := domain.NewID(task.InstanceKey)
 	return domain.Task{
 		ID: task.ID, TenantID: task.TenantID, TicketID: task.TicketID,
-		InstanceID:         instID,
-		NodeID:             task.NodeID,
-		NodeName:           task.NodeName, ProcessVersion: task.ProcessVersion,
-		Status:             domain.TaskStatus(task.Status),
-		Phase:              domain.TaskStatus(task.Status).ToPhase(),
-		ScheduledAt:        task.ScheduledAt,
+		InstanceID: instID,
+		NodeID:     task.NodeID,
+		NodeName:   task.NodeName, ProcessVersion: task.ProcessVersion,
+		Status:              domain.TaskStatus(task.Status),
+		Phase:               domain.TaskStatus(task.Status).ToPhase(),
+		ScheduledAt:         task.ScheduledAt,
 		OriginalScheduledAt: task.ScheduledAt,
-		ExecutionKind:      domain.TaskExecutionKind(task.ExecutionKind),
-		CompensationNodeID: task.CompensationNodeID,
-		CurrentAttemptID:   task.CurrentAttemptID,
-		AdvancedAt:         task.AdvancedAt,
-		CancelledAt:        0,
-		LastError:          task.LastError,
-		CTime:              task.CTime,
-		UTime:              task.UTime,
+		ExecutionKind:       domain.TaskExecutionKind(task.ExecutionKind),
+		CompensationNodeID:  task.CompensationNodeID,
+		CurrentAttemptID:    task.CurrentAttemptID,
+		AdvancedAt:          task.AdvancedAt,
+		CancelledAt:         0,
+		LastError:           task.LastError,
+		CTime:               task.CTime,
+		UTime:               task.UTime,
+		Round:               task.Round,
+		CodebookVersion:     task.CodebookVersion,
+		Outcome:             task.Outcome,
 	}
+}
+
+func (r *taskRepository) Skip(ctx context.Context, id int64, outcome, reason string) error {
+	return r.dao.Skip(ctx, id, outcome, reason)
+}
+
+func (r *taskRepository) ListReadyAfter(ctx context.Context, limit, afterScheduledAt, afterID int64) ([]domain.Task, error) {
+	entities, err := r.dao.ListReadyAfter(ctx, limit, afterScheduledAt, afterID)
+	return mapTasks(entities), err
 }

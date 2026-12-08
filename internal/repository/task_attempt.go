@@ -17,7 +17,7 @@ type TaskAttemptRepository interface {
 	Begin(ctx context.Context, taskID int64, decision domain.RunnerRouteDecision,
 		input domain.TaskArgs) (domain.TaskAttempt, error)
 	// BindExecution 绑定 etask 执行 ID。
-	BindExecution(ctx context.Context, attemptID, executionID int64) error
+	BindExecution(ctx context.Context, attemptID, executionID, codebookVersion int64) error
 	// RecordSubmissionError 记录结果不确定的提交错误，保留当前尝试用于幂等重投。
 	RecordSubmissionError(ctx context.Context, attemptID int64, reason string) error
 	// RejectSubmission 记录 etask 明确拒绝的提交，并阻塞当前任务。
@@ -49,8 +49,8 @@ func (r *taskAttemptRepository) Begin(ctx context.Context, taskID int64,
 	return toAttemptDomain(attempt), err
 }
 
-func (r *taskAttemptRepository) BindExecution(ctx context.Context, attemptID, executionID int64) error {
-	return r.dao.BindExecution(ctx, attemptID, executionID)
+func (r *taskAttemptRepository) BindExecution(ctx context.Context, attemptID, executionID, codebookVersion int64) error {
+	return r.dao.BindExecution(ctx, attemptID, executionID, codebookVersion)
 }
 
 func (r *taskAttemptRepository) RecordSubmissionError(ctx context.Context, attemptID int64,
@@ -94,6 +94,7 @@ func toAttemptDomain(attempt dao.TaskAttempt) domain.TaskAttempt {
 		RouteRuleID:         attempt.RouteRuleID,
 		ExecutionID:         attempt.ExecutionID.Int64,
 		MaxExecutionSeconds: attempt.MaxExecutionSeconds,
+		CodebookVersion:     attempt.CodebookVersion,
 		Status:              domain.AttemptStatus(attempt.Status),
 		Input: attempt.Input.Val, Output: attempt.Output, Error: attempt.Error,
 		SubmittedAt: attempt.SubmittedAt, CompletedAt: attempt.CompletedAt,

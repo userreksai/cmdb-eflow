@@ -1,6 +1,9 @@
 package rule
 
 import (
+	"encoding/json"
+	"strings"
+
 	"github.com/Duke1616/eflow/pkg/flowx/model"
 	"github.com/samber/lo"
 )
@@ -35,7 +38,37 @@ type Compare struct {
 }
 
 func (c Compare) Eval(vars model.Variables) bool {
-	return matchOperator(c.Op, vars[c.Field], c.Value)
+	return matchOperator(c.Op, lookup(vars, c.Field), c.Value)
+}
+
+// lookup 取变量值：优先按完整键名精确匹配（兼容键名本身带点的存量表单字段），
+// 否则按点号路径逐层下钻，支持脚本输出的嵌套结构（如 deploy.status、build.outputs.version）。
+func lookup(vars model.Variables, field string) any {
+	if v, ok := vars[field]; ok {
+		return v
+	}
+	if !strings.Contains(field, ".") {
+		return nil
+	}
+	var cur any = map[string]any(vars)
+	for _, part := range strings.Split(field, ".") {
+		switch m := cur.(type) {
+		case map[string]any:
+			cur = m[part]
+		case model.Variables:
+			cur = m[part]
+		case string:
+			// 变量以 JSON 字符串存储的对象（如表单多级数据）也允许下钻
+			var decoded map[string]any
+			if json.Unmarshal([]byte(m), &decoded) != nil {
+				return nil
+			}
+			cur = decoded[part]
+		default:
+			return nil
+		}
+	}
+	return cur
 }
 
 // Expr 兜底节点：条件语法覆盖不了的表达式（算术、函数调用）交给 expr 字节码引擎。

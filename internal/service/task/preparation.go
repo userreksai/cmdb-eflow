@@ -17,6 +17,7 @@ const taskPreparationOperation = "准备"
 type preparation struct {
 	automation flowdsl.AutoTaskConfig
 	input      domain.TaskArgs
+	graph      flowdsl.IGraph
 }
 
 type taskDefinition struct {
@@ -54,6 +55,8 @@ func (s *taskService) prepareAttempt(ctx context.Context,
 	if err != nil {
 		return domain.RunnerRouteDecision{}, nil, s.taskError(task.ID, taskPreparationOperation, err)
 	}
+	// 上游自动化节点的输出按 output_key 传给脚本，例如部署脚本读取构建节点返回的版本号
+	s.attachUpstreamOutputs(ctx, task, prepared.graph, prepared.input)
 	prepared.input["ticket_id"] = task.TicketID
 	prepared.input["process_inst_id"] = task.InstanceID.String()
 	return decision, prepared.input, nil
@@ -61,11 +64,7 @@ func (s *taskService) prepareAttempt(ctx context.Context,
 
 func (s *taskService) resolvePreparation(ctx context.Context, task domain.Task,
 	ticket domain.Ticket) (preparation, error) {
-	flow, err := s.workflows.FindInstanceFlow(ctx, ticket.WorkflowId, 0, task.ProcessVersion, ticket.Process.ResolveEngineType())
-	if err != nil {
-		return preparation{}, s.taskError(task.ID, taskPreparationOperation, err)
-	}
-	graph, err := flowdsl.Parse(flow.FlowData)
+	graph, err := s.loadGraph(ctx, task, ticket)
 	if err != nil {
 		return preparation{}, s.taskError(task.ID, taskPreparationOperation, err)
 	}
@@ -79,7 +78,16 @@ func (s *taskService) resolvePreparation(ctx context.Context, task domain.Task,
 	if err != nil {
 		return preparation{automation: automation}, s.taskError(task.ID, taskPreparationOperation, err)
 	}
-	return preparation{automation: automation, input: input}, nil
+	return preparation{automation: automation, input: input, graph: graph}, nil
+}
+
+// loadGraph 解析任务创建时固化的流程版本拓扑
+func (s *taskService) loadGraph(ctx context.Context, task domain.Task, ticket domain.Ticket) (flowdsl.IGraph, error) {
+	flow, err := s.workflows.FindInstanceFlow(ctx, ticket.WorkflowId, 0, task.ProcessVersion, ticket.Process.ResolveEngineType())
+	if err != nil {
+		return nil, err
+	}
+	return flowdsl.Parse(flow.FlowData)
 }
 
 func (s *taskService) resolveRunner(ctx context.Context, templateID int64, nodeID string,

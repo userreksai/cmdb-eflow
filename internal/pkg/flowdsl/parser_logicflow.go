@@ -46,6 +46,7 @@ func (p *logicFlowParser) Parse(payload []byte) (IGraph, error) {
 				edge.Expression = prop.Expression
 				edge.IsPass = prop.IsPass
 				edge.IsSkipped = prop.IsSkipped
+				edge.IsDefault = prop.IsDefault
 			}
 		}
 
@@ -82,4 +83,5 @@ type rawLFEdgeProp struct {
 	Expression string `json:"expression"`
 	IsPass     bool   `json:"is_pass"`
 	IsSkipped  bool   `json:"is_skipped"`
+	IsDefault  bool   `json:"is_default"`
 }

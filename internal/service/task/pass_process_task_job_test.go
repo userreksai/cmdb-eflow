@@ -9,6 +9,7 @@ import (
 
 	"github.com/Duke1616/eflow/internal/domain"
 	"github.com/Duke1616/eflow/internal/service/engine"
+	"github.com/Duke1616/eflow/pkg/flowx"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/stretchr/testify/require"
 )
@@ -101,6 +102,25 @@ type passTaskServiceStub struct {
 	listCalls    int
 	advance      *bool
 	advanceError error
+	blocked      map[int64]string
+}
+
+func (s *passTaskServiceStub) AdvanceVariables(_ context.Context, task domain.Task) (domain.Variables, error) {
+	return domain.Variables{task.NodeID: map[string]any{"outcome": domain.TaskOutcomeSuccess}}, nil
+}
+
+func (s *passTaskServiceStub) BlockUnadvanced(_ context.Context, id int64, reason string) error {
+	if s.blocked == nil {
+		s.blocked = map[int64]string{}
+	}
+	s.blocked[id] = reason
+	for index := range s.remaining {
+		if s.remaining[index].ID == id {
+			s.remaining = append(s.remaining[:index], s.remaining[index+1:]...)
+			break
+		}
+	}
+	return nil
 }
 
 func (s *passTaskServiceStub) ListUnadvancedSuccessTasks(_ context.Context, limit,
@@ -142,8 +162,10 @@ func (s *passTaskServiceStub) ShouldAdvanceProcessTask(context.Context, int64) (
 
 type passEngineStub struct {
 	engine.IEngine
-	tenantIDs []int64
-	errors    map[int]error
+	tenantIDs  []int64
+	errors     map[int]error
+	passErrors map[string]error
+	passed     []domain.TaskPassReq
 }
 
 func (s *passEngineStub) GetAutomationTask(ctx context.Context, _ domain.EngineType, instanceID domain.ID, _ string) (domain.TaskRecord, error) {
@@ -155,4 +177,46 @@ func (s *passEngineStub) GetAutomationTask(ctx context.Context, _ domain.EngineT
 	return domain.TaskRecord{TaskID: domain.NewID(procInstID)}, nil
 }
 
-func (s *passEngineStub) Pass(context.Context, domain.TaskPassReq) error { return nil }
+func (s *passEngineStub) Pass(_ context.Context, req domain.TaskPassReq) error {
+	s.passed = append(s.passed, req)
+	return s.passErrors[req.TaskId.String()]
+}
+
+func TestPassProcessTaskJobAdvanceOutcome(t *testing.T) {
+	testCases := []struct {
+		name        string
+		passErr     error
+		wantMarked  []int64
+		wantBlocked bool
+		wantErr     string
+	}{
+		{name: "节点输出作为流程变量推进", wantMarked: []int64{1}},
+		{
+			name:        "网关无匹配分支时阻塞等待人工处理而不是每轮重试",
+			passErr:     fmt.Errorf("tx: %w", flowx.ErrNoAvailablePath),
+			wantBlocked: true,
+		},
+		{name: "其它推进错误保留重试", passErr: errors.New("db down"), wantErr: "task_id=1"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			tasks := &passTaskServiceStub{remaining: []domain.Task{
+				{ID: 1, TenantID: 11, NodeID: "build", InstanceID: domain.NewID(101)},
+			}}
+			engineSvc := &passEngineStub{passErrors: map[string]error{domain.NewID(101).String(): tc.passErr}}
+			job := NewPassProcessTaskJob(tasks, engineSvc, 10, time.Minute)
+
+			err := job.run(context.Background())
+
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.wantMarked, tasks.marked)
+			require.Equal(t, tc.wantBlocked, tasks.blocked[1] != "")
+			require.Len(t, engineSvc.passed, 1)
+			require.Contains(t, engineSvc.passed[0].Variables, "build")
+		})
+	}
+}

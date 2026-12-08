@@ -26,6 +26,8 @@ const (
 	TaskStatusBlocked    TaskStatus = 5
 	TaskStatusSubmitting TaskStatus = 6
 	TaskStatusCancelled  TaskStatus = 7
+	// TaskStatusSkipped 已跳过：人工跳过，或失败策略为"继续"时忽略失败；流程按 outcome 继续流转
+	TaskStatusSkipped TaskStatus = 8
 )
 
 // ToUint8 返回用于持久化的状态值。
@@ -64,6 +66,8 @@ func (s TaskStatus) ToPhase() TaskPhase {
 		return TaskPhaseSubmitting
 	case TaskStatusCancelled:
 		return TaskPhaseCancelled
+	case TaskStatusSkipped:
+		return TaskPhaseSkipped
 	default:
 		return TaskPhaseReady
 	}
@@ -81,6 +85,7 @@ const (
 	TaskPhaseBlocked    TaskPhase = "BLOCKED"
 	TaskPhaseRetrying   TaskPhase = "RETRYING"
 	TaskPhaseCancelled  TaskPhase = "CANCELLED"
+	TaskPhaseSkipped    TaskPhase = "SKIPPED"
 )
 
 // TaskExecutionKind 区分正常流程任务与流程撤回后激活的补偿任务。
@@ -125,6 +130,12 @@ type Task struct {
 	CancelledAt         int64
 	LastError           string
 	Output              string // 当前成功尝试的结构化输出，仅用于领域查询，不在任务表重复持久化。
+	// Round 同一工单同一节点的执行轮次：驳回后再次进入节点时新建一轮，旧记录保留用于追溯
+	Round int
+	// CodebookVersion 首次执行时固定的代码模板版本，重试复用，保证同一轮前后执行同一份代码
+	CodebookVersion int64
+	// Outcome 推进流程时写入流程变量的结果：success / failure / skipped
+	Outcome string
 	CTime               int64
 	UTime               int64
 }
@@ -140,6 +151,7 @@ func NewProcessTask(tenantID, ticketID int64, instanceID ID, nodeID, nodeName st
 		ProcessVersion: version,
 		Status:         TaskStatusWaiting,
 		ExecutionKind:  TaskExecutionProcess,
+		Round:          1,
 	}
 }
 
@@ -236,6 +248,8 @@ type TaskAttempt struct {
 	RouteRuleID         int64
 	ExecutionID         int64
 	MaxExecutionSeconds int64
+	// CodebookVersion 本次执行固定的代码模板版本（0 表示使用最新版本）
+	CodebookVersion int64
 	Status              AttemptStatus
 	Input           TaskArgs
 	Output          string
@@ -244,4 +258,40 @@ type TaskAttempt struct {
 	CompletedAt     int64
 	CTime           int64
 	UTime           int64
+}
+
+// 节点执行结果（写入流程变量 <output_key>.outcome，供网关判断）
+const (
+	TaskOutcomeSuccess = "success"
+	TaskOutcomeFailure = "failure"
+	TaskOutcomeSkipped = "skipped"
+)
+
+var ErrTaskNotSkippable = errs.BadRequest("TASK_NOT_SKIPPABLE", "只有失败、阻塞或已取消的流程自动化任务可以跳过")
+
+// CanSkip 判断任务是否允许人工跳过（继续流转）
+func (t *Task) CanSkip() error {
+	if t.ExecutionKind == TaskExecutionCompensation {
+		return ErrCompensationNotTerminable
+	}
+	if !t.Status.CanRetry() {
+		return ErrTaskNotSkippable
+	}
+	return nil
+}
+
+// ResolvedOutcome 推进流程时使用的执行结果
+func (t *Task) ResolvedOutcome() string {
+	if t.Status == TaskStatusSuccess {
+		return TaskOutcomeSuccess
+	}
+	if t.Outcome != "" {
+		return t.Outcome
+	}
+	return TaskOutcomeSkipped
+}
+
+// NeedsNewRound 再次进入节点时，已推进或已取消的旧任务不再复用，需要新建一轮执行
+func (t *Task) NeedsNewRound() bool {
+	return t.AdvancedAt > 0 || t.Status == TaskStatusCancelled
 }

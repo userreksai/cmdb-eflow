@@ -83,6 +83,7 @@ func (c *rawX6Cell) toEdge() Edge {
 			edge.Expression = prop.Expression
 			edge.IsPass = prop.IsPass
 			edge.IsSkipped = prop.IsSkipped
+			edge.IsDefault = prop.IsDefault
 		}
 	}
 	return edge
@@ -92,6 +93,7 @@ type rawX6EdgeData struct {
 	Expression string `json:"expression"`
 	IsPass     bool   `json:"is_pass"`
 	IsSkipped  bool   `json:"is_skipped"`
+	IsDefault  bool   `json:"is_default"`
 }
 
 func extractEndpointID(endpoint any) string {

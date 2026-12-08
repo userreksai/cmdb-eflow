@@ -159,4 +159,6 @@ type EdgeSpec struct {
 	// Standard 标记 Condition 为标准 expr 原文：不做 SQL 方言适配、不映射宽松比较树，严格类型求值。
 	// 零值即老方言，存量编译产物零迁移；标准模式无法用 RuleGroup 表达，故两者互斥。
 	Standard bool `json:"standard,omitempty"`
+	// Default 默认分支（"其他"）：同一节点的其它出边都不命中时才放行，避免条件全部落空时流程卡死
+	Default bool `json:"is_default,omitempty"`
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Duke1616/eflow/internal/domain"
 	"github.com/Duke1616/eflow/internal/service/engine"
+	"github.com/Duke1616/eflow/pkg/flowx"
 	"github.com/gotomicro/ego/core/elog"
 )
 
@@ -107,12 +108,26 @@ func (j *PassProcessTaskJob) advanceTask(ctx context.Context, task domain.Task) 
 	}
 
 	if !mt.TaskID.IsZero() {
+		vars, varErr := j.svc.AdvanceVariables(ctx, task)
+		if varErr != nil {
+			return fmt.Errorf("组装自动化节点输出变量失败: task_id=%d: %w", task.ID, varErr)
+		}
 		err = j.engine.Pass(ctx, domain.TaskPassReq{
 			EngineType: engineType,
 			TaskId:     mt.TaskID,
 			Operator:   "SYSTEM",
 			Comment:    "任务执行完成",
+			Variables:  vars,
 		})
+		if errors.Is(err, flowx.ErrNoAvailablePath) {
+			// 网关条件全部不满足且没有默认分支：不再每轮重试刷错误，转阻塞由人工修正后重试或跳过
+			reason := "脚本执行完成，但后续网关没有满足条件的分支（请检查分支条件或配置默认分支）"
+			if blockErr := j.svc.BlockUnadvanced(ctx, task.ID, reason); blockErr != nil {
+				return fmt.Errorf("阻塞无可用分支任务失败: task_id=%d: %w", task.ID, blockErr)
+			}
+			j.logger.Warn(reason, elog.Int64("taskId", task.ID), elog.String("nodeId", task.NodeID))
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("通过自动化节点失败: task_id=%d: %w", task.ID, err)
 		}

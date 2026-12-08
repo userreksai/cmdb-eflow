@@ -1,6 +1,7 @@
 package script
 
 import (
+	etaskclient "github.com/Duke1616/eflow/internal/client/etask"
 	"context"
 	"errors"
 	"strings"
@@ -17,9 +18,9 @@ type fakeDispatcher struct {
 	err error
 }
 
-func (f *fakeDispatcher) Dispatch(_ context.Context, attempt domain.TaskAttempt) (int64, error) {
+func (f *fakeDispatcher) Dispatch(_ context.Context, attempt domain.TaskAttempt) (etaskclient.Dispatched, error) {
 	f.got = attempt
-	return 42, f.err
+	return etaskclient.Dispatched{ExecutionID: 42}, f.err
 }
 
 func (f *fakeDispatcher) TerminateExecution(context.Context, int64, string, string) error { return nil }

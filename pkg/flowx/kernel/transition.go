@@ -149,17 +149,29 @@ func (p *ExecutionPlan) CalculateTransition(currentNodeID string, variables mode
 	}
 
 	// 全量求值所有出边而非命中即短路：排他网关的落选集合必须完整，否则无法为下游汇聚屏障补齐段位
+	// 默认分支不参与条件求值：其它出边全部不命中时才放行，命中时作为落选分支补齐段位
+	var defaults []model.NodeSpec
 	var matched, unmatched []model.NodeSpec
 	for _, edge := range edges {
 		targetNode, ok := p.NodesMap[edge.Target]
 		if !ok {
 			return TransitionResult{}, fmt.Errorf("目标节点未定义: %s", edge.Target)
 		}
+		if edge.Default {
+			defaults = append(defaults, targetNode)
+			continue
+		}
 		if p.evaluateEdge(edge, variables) {
 			matched = append(matched, targetNode)
 		} else {
 			unmatched = append(unmatched, targetNode)
 		}
+	}
+
+	if len(matched) == 0 {
+		matched = defaults
+	} else {
+		unmatched = append(unmatched, defaults...)
 	}
 
 	// 排他网关 (XOR)：顺次求值仅首条命中分支真实放行，其余命中分支同等降级为落选

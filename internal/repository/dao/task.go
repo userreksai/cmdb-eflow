@@ -13,9 +13,10 @@ import (
 // Task 是流程自动化节点的持久化实体，不保存执行器配置和日志镜像。
 type Task struct {
 	ID                 int64  `gorm:"primaryKey;column:id;type:bigint;autoIncrement;comment:'自动化任务主键'"`
-	TenantID           int64  `gorm:"column:tenant_id;type:bigint;not null;uniqueIndex:uk_tenant_ticket_node,priority:1;index;comment:'租户 ID'"`
-	TicketID           int64  `gorm:"column:ticket_id;type:bigint;not null;uniqueIndex:uk_tenant_ticket_node,priority:2;index;comment:'关联工单 ID'"`
-	NodeID             string `gorm:"column:node_id;type:varchar(128);not null;uniqueIndex:uk_tenant_ticket_node,priority:3;comment:'自动化节点 ID'"`
+	TenantID           int64  `gorm:"column:tenant_id;type:bigint;not null;uniqueIndex:uk_tenant_ticket_node_round,priority:1;index;comment:'租户 ID'"`
+	TicketID           int64  `gorm:"column:ticket_id;type:bigint;not null;uniqueIndex:uk_tenant_ticket_node_round,priority:2;index;comment:'关联工单 ID'"`
+	NodeID             string `gorm:"column:node_id;type:varchar(128);not null;uniqueIndex:uk_tenant_ticket_node_round,priority:3;comment:'自动化节点 ID'"`
+	Round              int    `gorm:"column:round;type:int;not null;default:1;uniqueIndex:uk_tenant_ticket_node_round,priority:4;comment:'节点执行轮次（驳回后重新进入节点时递增）'"`
 	InstanceKey        string `gorm:"column:instance_key;type:varchar(64);not null;default:'';index;comment:'流程实例全局唯一标识Key'"`
 	NodeName           string `gorm:"column:node_name;type:varchar(250);not null;comment:'自动化节点名称快照'"`
 	ProcessVersion     int    `gorm:"column:process_version;type:int;not null;comment:'流程实例版本快照'"`
@@ -26,6 +27,8 @@ type Task struct {
 	CurrentAttemptID   int64  `gorm:"column:current_attempt_id;type:bigint;not null;default:0;index;comment:'当前执行尝试 ID'"`
 	AdvancedAt         int64  `gorm:"column:advanced_at;type:bigint;not null;default:0;index;comment:'流程推进完成时间'"`
 	LastError          string `gorm:"column:last_error;type:text;comment:'最近编排错误'"`
+	CodebookVersion    int64  `gorm:"column:codebook_version;type:bigint;not null;default:0;comment:'首次执行固定的代码模板版本'"`
+	Outcome            string `gorm:"column:outcome;type:varchar(16);not null;default:'';comment:'跳过/忽略失败时写入流程的执行结果'"`
 	CTime              int64  `gorm:"column:ctime;type:bigint;comment:'创建时间'"`
 	UTime              int64  `gorm:"column:utime;type:bigint;comment:'更新时间'"`
 }
@@ -45,6 +48,8 @@ type TaskDAO interface {
 	FindByID(ctx context.Context, id int64) (Task, error)
 	// Block 将任务置为需要人工处理的阻塞状态。
 	Block(ctx context.Context, id int64, reason string) error
+	// BlockUnadvanced 已完成但无法推进流程（如网关无匹配分支）的任务转为阻塞，等待人工重试或跳过
+	BlockUnadvanced(ctx context.Context, id int64, reason string) error
 	// PrepareRetry 将失败或阻塞任务置为等待重试状态。
 	PrepareRetry(ctx context.Context, id int64) error
 	// List 分页查询任务。
@@ -67,6 +72,12 @@ type TaskDAO interface {
 	ListSucceededUnadvanced(ctx context.Context, limit, afterID int64) ([]Task, error)
 	// MarkAdvanced 标记任务已经推进流程。
 	MarkAdvanced(ctx context.Context, id int64) error
+	// Skip 将失败/阻塞/已取消的流程任务标记为已跳过，由推进任务按 outcome 继续流转。
+	Skip(ctx context.Context, id int64, outcome, reason string) error
+	// ListReadyAfter 按 (scheduled_at, id) 游标分页查询已到计划时间的待提交任务。
+	ListReadyAfter(ctx context.Context, limit, afterScheduledAt, afterID int64) ([]Task, error)
+	// PinCodebookVersion 首次执行后固定代码模板版本（已固定时不覆盖）。
+	PinCodebookVersion(ctx context.Context, id, version int64) error
 }
 
 type gormTaskDAO struct{ db *gorm.DB }
@@ -88,6 +99,7 @@ func (g *gormTaskDAO) FindByTicketNode(ctx context.Context, ticketID int64, node
 	var task Task
 	err := g.db.WithContext(ctx).
 		Where("ticket_id = ? AND node_id = ?", ticketID, nodeID).
+		Order("round DESC").
 		First(&task).Error
 	return task, err
 }
@@ -112,7 +124,17 @@ func (g *gormTaskDAO) Block(ctx context.Context, id int64, reason string) error 
 		Where("id = ? AND status IN (?, ?)", id,
 			domain.TaskStatusWaiting.ToUint8(), domain.TaskStatusFailed.ToUint8()).
 		Updates(map[string]any{
-			"status": domain.TaskStatusBlocked.ToUint8(),
+			"status":     domain.TaskStatusBlocked.ToUint8(),
+			"last_error": reason, "utime": time.Now().UnixMilli(),
+		}).Error
+}
+
+func (g *gormTaskDAO) BlockUnadvanced(ctx context.Context, id int64, reason string) error {
+	return g.db.WithContext(ctx).Model(&Task{}).
+		Where("id = ? AND advanced_at = 0 AND status IN (?, ?)", id,
+			domain.TaskStatusSuccess.ToUint8(), domain.TaskStatusSkipped.ToUint8()).
+		Updates(map[string]any{
+			"status":     domain.TaskStatusBlocked.ToUint8(),
 			"last_error": reason, "utime": time.Now().UnixMilli(),
 		}).Error
 }
@@ -123,7 +145,7 @@ func (g *gormTaskDAO) PrepareRetry(ctx context.Context, id int64) error {
 			domain.TaskStatusFailed.ToUint8(), domain.TaskStatusBlocked.ToUint8(),
 			domain.TaskStatusCancelled.ToUint8()).
 		Updates(map[string]any{
-			"status": domain.TaskStatusWaiting.ToUint8(),
+			"status":     domain.TaskStatusWaiting.ToUint8(),
 			"last_error": "", "utime": time.Now().UnixMilli(),
 		})
 	if result.Error != nil {
@@ -198,7 +220,8 @@ func (g *gormTaskDAO) ListSucceededUnadvanced(ctx context.Context, limit, afterI
 	var tasks []Task
 	err := g.db.WithContext(ctx).
 		Scopes(gormx.IgnoreTenant()).
-		Where("status = ? AND advanced_at = 0 AND id > ?", domain.TaskStatusSuccess.ToUint8(), afterID).
+		Where("status IN ? AND advanced_at = 0 AND id > ?",
+			[]uint8{domain.TaskStatusSuccess.ToUint8(), domain.TaskStatusSkipped.ToUint8()}, afterID).
 		Order("id ASC").Limit(int(limit)).Find(&tasks).Error
 	return tasks, err
 }
@@ -209,4 +232,41 @@ func (g *gormTaskDAO) MarkAdvanced(ctx context.Context, id int64) error {
 		Scopes(gormx.IgnoreTenant()).
 		Where("id = ? AND advanced_at = 0", id).
 		Updates(map[string]any{"advanced_at": now, "utime": now}).Error
+}
+
+func (g *gormTaskDAO) Skip(ctx context.Context, id int64, outcome, reason string) error {
+	result := g.db.WithContext(ctx).Model(&Task{}).
+		Where("id = ? AND execution_kind = ? AND status IN ?", id, string(domain.TaskExecutionProcess),
+			[]uint8{domain.TaskStatusFailed.ToUint8(), domain.TaskStatusBlocked.ToUint8(),
+				domain.TaskStatusCancelled.ToUint8()}).
+		Updates(map[string]any{
+			"status": domain.TaskStatusSkipped.ToUint8(), "outcome": outcome,
+			"last_error": reason, "utime": time.Now().UnixMilli(),
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return domain.ErrTaskNotSkippable
+	}
+	return nil
+}
+
+func (g *gormTaskDAO) ListReadyAfter(ctx context.Context, limit, afterScheduledAt, afterID int64) ([]Task, error) {
+	var tasks []Task
+	err := g.db.WithContext(ctx).
+		Scopes(gormx.IgnoreTenant()).
+		Where("status = ? AND scheduled_at <= ?", domain.TaskStatusWaiting.ToUint8(), time.Now().UnixMilli()).
+		Where("(scheduled_at > ? OR (scheduled_at = ? AND id > ?))", afterScheduledAt, afterScheduledAt, afterID).
+		Order("scheduled_at ASC, id ASC").Limit(int(limit)).Find(&tasks).Error
+	return tasks, err
+}
+
+func (g *gormTaskDAO) PinCodebookVersion(ctx context.Context, id, version int64) error {
+	if version <= 0 {
+		return nil
+	}
+	return g.db.WithContext(ctx).Model(&Task{}).
+		Where("id = ? AND codebook_version = 0", id).
+		Updates(map[string]any{"codebook_version": version, "utime": time.Now().UnixMilli()}).Error
 }
