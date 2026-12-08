@@ -24,6 +24,7 @@ import (
 	"github.com/Duke1616/eflow/internal/service/notification/strategy/chat"
 	"github.com/Duke1616/eflow/internal/service/notification/strategy/start"
 	"github.com/Duke1616/eflow/internal/service/notification/strategy/user"
+	"github.com/Duke1616/eflow/internal/service/notification/taskalert"
 	"github.com/Duke1616/eflow/internal/service/rating"
 	"github.com/Duke1616/eflow/internal/service/task"
 	"github.com/Duke1616/eflow/internal/service/template"
@@ -84,7 +85,13 @@ func InitApp() (*App, error) {
 	etaskClient := etask.NewETASKClient(etaskConn)
 	client2 := etask.NewClient(etaskClient)
 	iUserClient := eiam.NewUserClient(userServiceClient)
-	taskService := task.NewTaskService(taskRepository, taskAttemptRepository, iEngine, workflowService, ticketService, dispatchService, service, client2, iUserClient)
+	larkClient := InitLarkClient()
+	notificationSender, err := InitNotificationSender(larkClient, workwxApp, client2)
+	if err != nil {
+		return nil, err
+	}
+	notifier := taskalert.NewNotifier(notificationSender, ticketService, workflowService, userServiceClient)
+	taskService := task.NewTaskService(taskRepository, taskAttemptRepository, iEngine, workflowService, ticketService, dispatchService, service, client2, iUserClient, notifier)
 	taskHandler := task2.NewHandler(taskService)
 	ticketRatingDAO := dao.NewTicketRatingDAO(db)
 	ticketRatingRepository := repository.NewTicketRatingRepository(ticketRatingDAO)
@@ -111,11 +118,6 @@ func InitApp() (*App, error) {
 	ealertClient := InitLocalEALERTClient(userServiceClient, departmentServiceClient, ecmdbClient)
 	notificationServiceClient := ealertClient.NotificationClient
 	strategyService := strategy.NewService(userServiceClient, service, taskService, ticketService, iEngine, easyflowService, notificationServiceClient)
-	larkClient := InitLarkClient()
-	notificationSender, err := InitNotificationSender(larkClient, workwxApp, client2)
-	if err != nil {
-		return nil, err
-	}
 	notification := user.NewNotification(strategyService, notificationSender, notificationServiceClient)
 	automationNotification := automation.NewNotification(strategyService, notificationSender)
 	startNotification := start.NewNotification(strategyService, notificationSender)

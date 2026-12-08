@@ -115,13 +115,16 @@ func (p *rawUserProp) toUserTaskConfig() *UserTaskConfig {
 }
 
 type rawAutoProp struct {
-	CodebookID         int64           `json:"codebook_id"`
-	RunnerID           int64           `json:"runner_id"`
-	NotifyMethod       []int64         `json:"notify_method"`
-	IsNotify           bool            `json:"is_notify"`
-	Schedule           *ScheduleConfig `json:"schedule"`
-	CompensationNodeID string          `json:"compensation_node_id"`
-	MaxExecutionSeconds int64          `json:"max_execution_seconds"`
+	CodebookID          int64           `json:"codebook_id"`
+	RunnerID            int64           `json:"runner_id"`
+	NotifyMethod        []int64         `json:"notify_method"`
+	IsNotify            bool            `json:"is_notify"`
+	Schedule            *ScheduleConfig `json:"schedule"`
+	CompensationNodeID  string          `json:"compensation_node_id"`
+	MaxExecutionSeconds int64           `json:"max_execution_seconds"`
+	OutputKey           string          `json:"output_key"`
+	RetryMax            int             `json:"retry_max"`
+	OnFailure           string          `json:"on_failure"`
 
 	// 历史遗留定时调度字段
 	IsTiming      bool   `json:"is_timing"`
@@ -141,6 +144,9 @@ func (p *rawAutoProp) toAutoTaskConfig() *AutoTaskConfig {
 		Schedule:            p.Schedule,
 		CompensationNodeID:  p.CompensationNodeID,
 		MaxExecutionSeconds: p.MaxExecutionSeconds,
+		OutputKey:           p.OutputKey,
+		RetryMax:            p.RetryMax,
+		OnFailure:           p.OnFailure,
 	}
 
 	if cfg.Schedule != nil {

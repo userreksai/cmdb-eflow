@@ -27,6 +27,7 @@ import (
 	"github.com/Duke1616/eflow/internal/service/notification/strategy/chat"
 	"github.com/Duke1616/eflow/internal/service/notification/strategy/start"
 	userstrategy "github.com/Duke1616/eflow/internal/service/notification/strategy/user"
+	"github.com/Duke1616/eflow/internal/service/notification/taskalert"
 	ratingSvc "github.com/Duke1616/eflow/internal/service/rating"
 	taskSvc "github.com/Duke1616/eflow/internal/service/task"
 	templateSvc "github.com/Duke1616/eflow/internal/service/template"
@@ -86,6 +87,8 @@ var (
 		repository.NewTaskRepository,
 		repository.NewTaskAttemptRepository,
 		taskSvc.NewTaskService,
+		taskalert.NewNotifier,
+		wire.Bind(new(taskSvc.AttentionNotifier), new(*taskalert.Notifier)),
 		task.NewHandler,
 	)
 

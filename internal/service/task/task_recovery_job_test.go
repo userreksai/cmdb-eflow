@@ -70,7 +70,7 @@ func (s *recoveryTaskServiceStub) StartTask(ctx context.Context, id int64) error
 	return err
 }
 
-func (s *recoveryTaskServiceStub) AutoRetryTask(ctx context.Context, id int64) error {
+func (s *recoveryTaskServiceStub) HandleFailedTask(ctx context.Context, id int64) error {
 	err := s.record(ctx, id)
 	s.retried = append(s.retried, id)
 	return err

@@ -51,7 +51,7 @@ func (j *TaskRecoveryJob) run(ctx context.Context) error {
 		log    string
 	}{
 		{status: domain.TaskStatusSubmitting, handle: j.svc.StartTask, log: "恢复提交中任务失败"},
-		{status: domain.TaskStatusFailed, handle: j.svc.AutoRetryTask, log: "自动重试失败任务失败"},
+		{status: domain.TaskStatusFailed, handle: j.svc.HandleFailedTask, log: "处理失败任务失败"},
 		{status: domain.TaskStatusRunning, handle: j.svc.ReconcileTask, log: "对账运行中任务失败"},
 	}
 	for _, current := range handlers {

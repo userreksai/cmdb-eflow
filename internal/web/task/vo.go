@@ -23,6 +23,11 @@ type TerminateReq struct {
 	Reason string `json:"reason"`
 }
 
+type SkipReq struct {
+	ID     int64  `json:"id"`
+	Reason string `json:"reason"`
+}
+
 type ListAttemptsReq struct {
 	TaskID int64 `json:"task_id"`
 }
@@ -51,6 +56,9 @@ type Task struct {
 	AdvancedAt          int64  `json:"advanced_at"`
 	CancelledAt         int64  `json:"cancelled_at"`
 	LastError           string `json:"last_error"`
+	Round               int    `json:"round"`
+	CodebookVersion     int64  `json:"codebook_version"`
+	Outcome             string `json:"outcome"`
 	CTime               int64  `json:"ctime"`
 	UTime               int64  `json:"utime"`
 }
@@ -70,6 +78,7 @@ type Attempt struct {
 	Error           string          `json:"error"`
 	SubmittedAt     int64           `json:"submitted_at"`
 	CompletedAt     int64           `json:"completed_at"`
+	CodebookVersion int64           `json:"codebook_version"`
 	CTime           int64           `json:"ctime"`
 	UTime           int64           `json:"utime"`
 }

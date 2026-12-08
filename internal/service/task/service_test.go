@@ -165,19 +165,6 @@ func TestRetryCancelledTaskStopsWhenTerminationCannotBeConfirmed(t *testing.T) {
 	require.Zero(t, tasks.prepareRetryCalls)
 }
 
-func TestAutoRetryDoesNotRestartCancelledTask(t *testing.T) {
-	task := activeTask(domain.TaskStatusCancelled)
-	tasks := &taskRepositoryStub{task: task}
-	dispatcher := &etaskClientStub{}
-	svc := &taskService{tasks: tasks, attempts: &attemptRepositoryStub{}, etask: dispatcher}
-
-	err := svc.AutoRetryTask(context.Background(), task.ID)
-
-	require.ErrorContains(t, err, "只支持人工重试")
-	require.Zero(t, dispatcher.terminateCalls)
-	require.Zero(t, tasks.prepareRetryCalls)
-}
-
 func TestTerminateTaskStopsRemoteExecution(t *testing.T) {
 	testCases := []struct {
 		name               string

@@ -38,8 +38,10 @@ type Service interface {
 	StartTask(ctx context.Context, id int64) error
 	// RetryTask 创建一次人工执行尝试。
 	RetryTask(ctx context.Context, id int64) error
-	// AutoRetryTask 创建一次自动恢复执行尝试。
-	AutoRetryTask(ctx context.Context, id int64) error
+	// HandleFailedTask 按节点失败策略处理失败任务：自动重试、忽略失败继续流转或阻塞并通知发起人。
+	HandleFailedTask(ctx context.Context, id int64) error
+	// SkipTask 人工跳过失败/阻塞/已取消的流程自动化任务，流程按 outcome=skipped 继续流转。
+	SkipTask(ctx context.Context, id int64, reason string) error
 	// TerminateTask 强制终止任务及其当前 etask execution，取消后仍可人工重试。
 	TerminateTask(ctx context.Context, id int64, reason string) error
 	// CompleteAttempt 根据幂等请求标识完成执行尝试。
@@ -86,6 +88,7 @@ type taskService struct {
 	templates  templateSvc.Service
 	etask      etaskclient.Client
 	users      eiam.IUserClient
+	notifier   AttentionNotifier
 	logger     *elog.Component
 }
 
@@ -93,11 +96,14 @@ type taskService struct {
 func NewTaskService(tasks repository.TaskRepository, attempts repository.TaskAttemptRepository,
 	engine engine.IEngine, workflows workflow.Service, tickets ticket.Service,
 	dispatches dispatchSvc.Service, templates templateSvc.Service, etask etaskclient.Client,
-	users eiam.IUserClient) Service {
+	users eiam.IUserClient, notifier AttentionNotifier) Service {
+	if notifier == nil {
+		notifier = noopNotifier{}
+	}
 	return &taskService{
 		tasks: tasks, attempts: attempts, engine: engine, workflows: workflows,
 		tickets: tickets, dispatches: dispatches, templates: templates, etask: etask,
-		users:  users,
+		users: users, notifier: notifier,
 		logger: elog.DefaultLogger.With(elog.FieldComponentName("service.automation")),
 	}
 }
@@ -244,10 +250,6 @@ func (s *taskService) RetryTask(ctx context.Context, id int64) error {
 	return s.retry(ctx, id, false)
 }
 
-func (s *taskService) AutoRetryTask(ctx context.Context, id int64) error {
-	return s.retry(ctx, id, true)
-}
-
 func (s *taskService) TerminateTask(ctx context.Context, id int64, reason string) error {
 	reason = strings.TrimSpace(reason)
 	if reason == "" || len([]rune(reason)) > 500 {
@@ -291,27 +293,10 @@ func (s *taskService) retry(ctx context.Context, id int64, automatic bool) error
 			return err
 		}
 	}
-	// 4. 自动重试防雪崩频次控制
-	if automatic {
-		if overLimit, limitErr := s.isMaxAttemptsReached(ctx, id); limitErr != nil || overLimit {
-			return limitErr
-		}
-	}
 	if err = s.tasks.PrepareRetry(ctx, id); err != nil {
 		return err
 	}
 	return s.StartTask(ctx, id)
-}
-
-func (s *taskService) isMaxAttemptsReached(ctx context.Context, taskID int64) (bool, error) {
-	attempts, err := s.attempts.ListByTaskID(ctx, taskID)
-	if err != nil {
-		return false, err
-	}
-	if len(attempts) >= maxTaskAttempts {
-		return true, s.tasks.Block(ctx, taskID, domain.ErrTaskMaxAttemptsExceeded.Error())
-	}
-	return false, nil
 }
 
 func (s *taskService) confirmCancelledAttemptTerminated(ctx context.Context, task domain.Task) error {
@@ -456,10 +441,6 @@ func (s *taskService) MarkTaskAsAutoPassed(ctx context.Context, id int64) error 
 	return s.tasks.MarkAdvanced(ctx, id)
 }
 
-func (s *taskService) BlockUnadvanced(ctx context.Context, id int64, reason string) error {
-	return s.tasks.BlockUnadvanced(ctx, id, reason)
-}
-
 func (s *taskService) ListReadyTasks(ctx context.Context, limit int64) ([]domain.Task, error) {
 	return s.tasks.ListReady(ctx, limit)
 }
@@ -486,14 +467,6 @@ func tenantContext(ctx context.Context, tenantID int64) context.Context {
 	}
 	ctx = ctxutil.WithTenantID(ctx, tenantID)
 	return ctxutil.WithOriginTenantID(ctx, tenantID)
-}
-
-func (s *taskService) blockTask(ctx context.Context, taskID int64, cause error) error {
-	err := s.tasks.Block(ctx, taskID, cause.Error())
-	if err != nil {
-		return errors.Join(cause, fmt.Errorf("更新自动化任务阻塞状态失败: %w", err))
-	}
-	return cause
 }
 
 func (s *taskService) taskError(taskID int64, operation string, err error) error {

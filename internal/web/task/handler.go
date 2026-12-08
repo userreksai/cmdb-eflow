@@ -54,6 +54,9 @@ func (h *Handler) PrivateRoutes(server *gin.Engine) {
 	group.POST("/terminate", h.Define("强制终止自动化任务", "terminate").
 		Bind(ginx.B[TerminateReq](h.Terminate)))
 
+	group.POST("/skip", h.Define("跳过自动化任务", "skip").
+		Bind(ginx.B[SkipReq](h.Skip)))
+
 	group.POST("/attempt/list", h.Define("执行尝试列表", "view_attempts").
 		Needs(permission.Task.Logs, etaskperm.Manager.Logs).
 		Bind(ginx.B[ListAttemptsReq](h.ListAttempts)))
@@ -104,6 +107,18 @@ func (h *Handler) Terminate(ctx *ginx.Context, req TerminateReq) (ginx.Result, e
 		return invalidParameterResult(fmt.Errorf("自动化任务 ID 非法或终止原因为空/超过 500 字")), nil
 	}
 	if err := h.svc.TerminateTask(ctx, req.ID, req.Reason); err != nil {
+		return handleTaskError(err)
+	}
+	return ginx.Result{Msg: "success"}, nil
+}
+
+// Skip 人工跳过失败/阻塞/已取消的自动化节点，流程以 outcome=skipped 继续流转
+func (h *Handler) Skip(ctx *ginx.Context, req SkipReq) (ginx.Result, error) {
+	req.Reason = strings.TrimSpace(req.Reason)
+	if req.ID <= 0 || req.Reason == "" || len([]rune(req.Reason)) > 500 {
+		return invalidParameterResult(fmt.Errorf("自动化任务 ID 非法或跳过原因为空/超过 500 字")), nil
+	}
+	if err := h.svc.SkipTask(ctx, req.ID, req.Reason); err != nil {
 		return handleTaskError(err)
 	}
 	return ginx.Result{Msg: "success"}, nil
@@ -182,6 +197,7 @@ func mapTasks(tasks []domain.Task) []Task {
 			IsCompensation:      task.ExecutionKind == domain.TaskExecutionCompensation,
 			CurrentAttemptID:    task.CurrentAttemptID, AdvancedAt: task.AdvancedAt,
 			CancelledAt: 0, LastError: task.LastError,
+			Round: task.Round, CodebookVersion: task.CodebookVersion, Outcome: task.Outcome,
 			CTime: task.CTime, UTime: task.UTime,
 		}
 	})
@@ -194,6 +210,7 @@ func toAttemptVO(attempt domain.TaskAttempt) Attempt {
 		RunnerID: attempt.RunnerID, RouteRuleID: attempt.RouteRuleID, ExecutionID: attempt.ExecutionID,
 		Status: string(attempt.Status), Input: attempt.Input, Output: attempt.Output, Error: attempt.Error,
 		SubmittedAt: attempt.SubmittedAt, CompletedAt: attempt.CompletedAt,
-		CTime: attempt.CTime, UTime: attempt.UTime,
+		CodebookVersion: attempt.CodebookVersion,
+		CTime:           attempt.CTime, UTime: attempt.UTime,
 	}
 }

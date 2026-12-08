@@ -65,6 +65,7 @@ var Task = struct {
 	Module       string
 	Logs         string // 执行尝试日志 [租户级 · 静默]
 	Retry        string // 重试自动化任务 [租户级]
+	Skip         string // 跳过自动化任务 [租户级]
 	Terminate    string // 强制终止自动化任务 [租户级]
 	View         string // 自动化任务列表 [租户级]
 	ViewAttempts string // 执行尝试列表 [租户级]
@@ -72,6 +73,7 @@ var Task = struct {
 	Module:       "ticket:task",
 	Logs:         "ticket:task:logs",
 	Retry:        "ticket:task:retry",
+	Skip:         "ticket:task:skip",
 	Terminate:    "ticket:task:terminate",
 	View:         "ticket:task:view",
 	ViewAttempts: "ticket:task:view_attempts",
