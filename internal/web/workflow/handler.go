@@ -68,6 +68,10 @@ func (h *Handler) PrivateRoutes(server *gin.Engine) {
 		NoSync().
 		Bind(ginx.B[AutomationNodesReq](h.AutomationNodes)),
 	)
+	g.POST("/automation/references", h.Define("查询引用执行单元/脚本的流程", "view_automation_references").
+		NoSync().
+		Bind(ginx.B[AutomationReferencesReq](h.AutomationReferences)),
+	)
 	g.GET("/detail/:id", h.Define("流程详情", "get").
 		Bind(ginx.W(h.Detail)),
 	)
@@ -152,6 +156,18 @@ func (h *Handler) FindByIds(ctx *ginx.Context, req FindByIdsReq) (ginx.Result, e
 			}),
 		},
 	}, nil
+}
+
+// AutomationReferences 删除执行单元或脚本前查询仍在引用它的流程节点
+func (h *Handler) AutomationReferences(ctx *ginx.Context, req AutomationReferencesReq) (ginx.Result, error) {
+	if req.RunnerID <= 0 && req.CodebookID <= 0 {
+		return ginx.Result{Code: 400001, Msg: "runner_id 与 codebook_id 至少提供一个"}, nil
+	}
+	refs, err := h.svc.FindAutomationReferences(ctx.Context, req.RunnerID, req.CodebookID)
+	if err != nil {
+		return SystemErrorResult, err
+	}
+	return ginx.Result{Msg: "success", Data: refs}, nil
 }
 
 // AutomationNodes 查询工作流画布中的自动化节点及默认执行单元。

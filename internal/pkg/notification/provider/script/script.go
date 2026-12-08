@@ -9,6 +9,9 @@ package script
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -17,7 +20,6 @@ import (
 	"github.com/Duke1616/eflow/internal/domain"
 	"github.com/Duke1616/eflow/internal/pkg/notification"
 	"github.com/Duke1616/eflow/internal/pkg/notification/provider"
-	"github.com/google/uuid"
 )
 
 // RequestIDPrefix 通知执行的幂等请求标识前缀。
@@ -66,7 +68,7 @@ func (p *scriptProvider) Send(ctx context.Context, n notification.Notification) 
 	defer cancel()
 
 	dispatched, err := p.dispatcher.Dispatch(ctx, domain.TaskAttempt{
-		RequestID:           RequestIDPrefix + uuid.NewString(),
+		RequestID:           RequestID(n, time.Now()),
 		RunnerID:            p.cfg.RunnerID,
 		MaxExecutionSeconds: p.cfg.MaxExecutionSeconds,
 		Input:               BuildPayload(n),
@@ -76,6 +78,20 @@ func (p *scriptProvider) Send(ctx context.Context, n notification.Notification) 
 			fmt.Errorf("%w: 提交通知脚本失败: %v", notification.ErrNotificationUnavailable, err)
 	}
 	return notification.NewSuccessResponse(dispatched.ExecutionID, "SUBMITTED"), nil
+}
+
+// dedupWindow 通知幂等窗口：同一内容的通知在窗口内只发送一次（覆盖事件重投、补偿重试等重复触发）
+const dedupWindow = time.Hour
+
+// RequestID 按通知内容与时间窗口生成确定性的幂等请求标识：ecmdb-task 以 request_id 去重，
+// 事件重投时不会重复发送，也不会重复创建执行记录
+func RequestID(n notification.Notification, now time.Time) string {
+	raw, _ := json.Marshal(struct {
+		Payload domain.TaskArgs `json:"p"`
+		Window  int64           `json:"w"`
+	}{Payload: BuildPayload(n), Window: now.UnixMilli() / dedupWindow.Milliseconds()})
+	sum := sha256.Sum256(raw)
+	return RequestIDPrefix + hex.EncodeToString(sum[:16])
 }
 
 // BuildPayload 构造通知脚本接收的参数（脚本从 args 中读取，JSON 结构见 docs/notify-script.md）。

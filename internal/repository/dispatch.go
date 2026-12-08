@@ -22,6 +22,8 @@ type DispatchRepository interface {
 	ListAllByTemplateID(ctx context.Context, templateID int64) ([]domain.Dispatch, error)
 	// ListByTemplateNode 获取自动化节点的全部 Runner 路由规则。
 	ListByTemplateNode(ctx context.Context, templateID int64, nodeID string) ([]domain.Dispatch, error)
+	// ListByRunner 查询引用指定执行单元的路由规则。
+	ListByRunner(ctx context.Context, runnerID int64) ([]domain.Dispatch, error)
 	// CountByTemplateId 获取指定模板 ID 关联的规则数量
 	CountByTemplateId(ctx context.Context, templateId int64) (int64, error)
 	// ExistsCondition 判断相同路由条件是否已经存在。
@@ -76,6 +78,13 @@ func (repo *dispatchRepository) ListAllByTemplateID(ctx context.Context,
 func (repo *dispatchRepository) ListByTemplateNode(ctx context.Context, templateID int64,
 	nodeID string) ([]domain.Dispatch, error) {
 	ds, err := repo.dao.ListByTemplateNode(ctx, templateID, nodeID)
+	return slice.Map(ds, func(_ int, src dao.Dispatch) domain.Dispatch {
+		return repo.toDomain(src)
+	}), err
+}
+
+func (repo *dispatchRepository) ListByRunner(ctx context.Context, runnerID int64) ([]domain.Dispatch, error) {
+	ds, err := repo.dao.ListByRunner(ctx, runnerID)
 	return slice.Map(ds, func(_ int, src dao.Dispatch) domain.Dispatch {
 		return repo.toDomain(src)
 	}), err

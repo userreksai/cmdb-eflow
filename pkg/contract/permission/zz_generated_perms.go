@@ -4,19 +4,21 @@ package permission
 
 // Dispatch 工单模板/执行单元路由
 var Dispatch = struct {
-	Module string
-	Add    string // 创建执行单元路由 [租户级]
-	Delete string // 删除执行单元路由 [租户级]
-	Edit   string // 修改执行单元路由 [租户级]
-	Sync   string // 复制执行单元路由 [租户级]
-	View   string // 执行单元路由列表 [租户级]
+	Module       string
+	Add          string // 创建执行单元路由 [租户级]
+	Delete       string // 删除执行单元路由 [租户级]
+	Edit         string // 修改执行单元路由 [租户级]
+	Sync         string // 复制执行单元路由 [租户级]
+	View         string // 执行单元路由列表 [租户级]
+	ViewByRunner string // 查询引用执行单元的路由规则 [租户级 · 静默]
 }{
-	Module: "ticket:dispatch",
-	Add:    "ticket:dispatch:add",
-	Delete: "ticket:dispatch:delete",
-	Edit:   "ticket:dispatch:edit",
-	Sync:   "ticket:dispatch:sync",
-	View:   "ticket:dispatch:view",
+	Module:       "ticket:dispatch",
+	Add:          "ticket:dispatch:add",
+	Delete:       "ticket:dispatch:delete",
+	Edit:         "ticket:dispatch:edit",
+	Sync:         "ticket:dispatch:sync",
+	View:         "ticket:dispatch:view",
+	ViewByRunner: "ticket:dispatch:view_by_runner",
 }
 
 // Manager 工单中心
@@ -118,25 +120,27 @@ var Template = struct {
 
 // Workflow 流程管理
 var Workflow = struct {
-	Module              string
-	Add                 string // 创建流程 [租户级]
-	Delete              string // 删除流程 [租户级]
-	Deploy              string // 流程发布 [租户级]
-	Edit                string // 修改流程 [租户级]
-	Get                 string // 流程详情 [租户级]
-	View                string // 流程列表 [租户级]
-	ViewAutomationNodes string // 查询流程自动化节点 [租户级 · 静默]
-	ViewByIds           string // 批量获取流程详情 [租户级 · 静默]
-	ViewByKeyword       string // 模糊检索流程模板 [租户级 · 静默]
+	Module                   string
+	Add                      string // 创建流程 [租户级]
+	Delete                   string // 删除流程 [租户级]
+	Deploy                   string // 流程发布 [租户级]
+	Edit                     string // 修改流程 [租户级]
+	Get                      string // 流程详情 [租户级]
+	View                     string // 流程列表 [租户级]
+	ViewAutomationNodes      string // 查询流程自动化节点 [租户级 · 静默]
+	ViewAutomationReferences string // 查询引用执行单元/脚本的流程 [租户级 · 静默]
+	ViewByIds                string // 批量获取流程详情 [租户级 · 静默]
+	ViewByKeyword            string // 模糊检索流程模板 [租户级 · 静默]
 }{
-	Module:              "ticket:workflow",
-	Add:                 "ticket:workflow:add",
-	Delete:              "ticket:workflow:delete",
-	Deploy:              "ticket:workflow:deploy",
-	Edit:                "ticket:workflow:edit",
-	Get:                 "ticket:workflow:get",
-	View:                "ticket:workflow:view",
-	ViewAutomationNodes: "ticket:workflow:view_automation_nodes",
-	ViewByIds:           "ticket:workflow:view_by_ids",
-	ViewByKeyword:       "ticket:workflow:view_by_keyword",
+	Module:                   "ticket:workflow",
+	Add:                      "ticket:workflow:add",
+	Delete:                   "ticket:workflow:delete",
+	Deploy:                   "ticket:workflow:deploy",
+	Edit:                     "ticket:workflow:edit",
+	Get:                      "ticket:workflow:get",
+	View:                     "ticket:workflow:view",
+	ViewAutomationNodes:      "ticket:workflow:view_automation_nodes",
+	ViewAutomationReferences: "ticket:workflow:view_automation_references",
+	ViewByIds:                "ticket:workflow:view_by_ids",
+	ViewByKeyword:            "ticket:workflow:view_by_keyword",
 }

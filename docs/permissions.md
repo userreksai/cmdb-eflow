@@ -5,7 +5,7 @@
 > 💡 **联动包含机制**：当为角色分配某项操作权限时，系统将**自动附带拥有**其“联动包含”中的权限，无需管理员手动重复勾选（例如：勾选“修改用户”会自动附带拥有“用户详情”权限）。
 
 - **受控业务模块数**: 5
-- **受控权限点总数**: 52
+- **受控权限点总数**: 54
 
 
 ## 模块: 工单模板/执行单元路由 (`dispatch`)
@@ -19,7 +19,8 @@
 | 删除执行单元路由 | `ticket:dispatch:delete` | 租户级 | 本级 | 正常 | - | `internal\web\dispatch\handler.go` 行 56 |
 | 修改执行单元路由 | `ticket:dispatch:edit` | 租户级 | 本级 | 正常 | 查询流程自动化节点 · `ticket:workflow:view_automation_nodes`<br>`task:runner:ids` | `internal\web\dispatch\handler.go` 行 52 |
 | 复制执行单元路由 | `ticket:dispatch:sync` | 租户级 | 本级 | 正常 | 根据流程获取模板 · `ticket:template:view_by_workflow_id` | `internal\web\dispatch\handler.go` 行 59 |
-| 执行单元路由列表 | `ticket:dispatch:view` | 租户级 | 本级 | 正常 | 工单模板详情 · `ticket:template:get`<br>`task:runner:ids`<br>`task:runner:view_exclude_codebook_id`<br>查询流程自动化节点 · `ticket:workflow:view_automation_nodes` | `internal\web\dispatch\handler.go` 行 63 |
+| 执行单元路由列表 | `ticket:dispatch:view` | 租户级 | 本级 | 正常 | 工单模板详情 · `ticket:template:get`<br>`task:runner:ids`<br>`task:runner:view_exclude_codebook_id`<br>查询流程自动化节点 · `ticket:workflow:view_automation_nodes` | `internal\web\dispatch\handler.go` 行 67 |
+| 查询引用执行单元的路由规则 | `ticket:dispatch:view_by_runner` | 租户级 | 本级 | 静默 (不暴露) | - | `internal\web\dispatch\handler.go` 行 63 |
 
 ---
 
@@ -33,7 +34,7 @@
 |:---|:---|:---|:---|:---|:---|:---|
 | 任务节点表单配置 | `ticket:manager:form_config` | 租户级 | 本级 | 正常 | 工单模板详情 · `ticket:template:get`<br>工单详情 · `ticket:manager:get` | `internal\web\ticket\handler.go` 行 126 |
 | 工单详情 | `ticket:manager:get` | 租户级 | 本级 | 正常 | 流程轨迹图 · `ticket:manager:graph`<br>流转时间线 · `ticket:manager:timeline`<br>`cmdb:tools:download` | `internal\web\ticket\handler.go` 行 69 |
-| 流程轨迹图 | `ticket:manager:graph` | 租户级 | 跨域 (workflow) | 正常 | - | `internal\web\workflow\handler.go` 行 76 |
+| 流程轨迹图 | `ticket:manager:graph` | 租户级 | 跨域 (workflow) | 正常 | - | `internal\web\workflow\handler.go` 行 80 |
 | 历史工单 | `ticket:manager:history` | 租户级 | 本级 | 正常 | 批量获取模板详情 · `ticket:template:view_by_ids`<br>工单详情 · `ticket:manager:get`<br>评价工单 · `ticket:manager:rate` | `internal\web\ticket\handler.go` 行 91 |
 | 我发起的工单 | `ticket:manager:my_start` | 租户级 | 本级 | 正常 | 批量获取模板详情 · `ticket:template:view_by_ids`<br>工单详情 · `ticket:manager:get` | `internal\web\ticket\handler.go` 行 97 |
 | 我的待办工单 | `ticket:manager:my_todo` | 租户级 | 本级 | 正常 | 批量获取模板详情 · `ticket:template:view_by_ids`<br>工单详情 · `ticket:manager:get` | `internal\web\ticket\handler.go` 行 86 |
@@ -106,9 +107,10 @@
 | 删除流程 | `ticket:workflow:delete` | 租户级 | 本级 | 正常 | - | `internal\web\workflow\handler.go` 行 46 |
 | 流程发布 | `ticket:workflow:deploy` | 租户级 | 本级 | 正常 | 流程详情 · `ticket:workflow:get` | `internal\web\workflow\handler.go` 行 49 |
 | 修改流程 | `ticket:workflow:edit` | 租户级 | 本级 | 正常 | 流程详情 · `ticket:workflow:get`<br>`iam:user:view` | `internal\web\workflow\handler.go` 行 42 |
-| 流程详情 | `ticket:workflow:get` | 租户级 | 本级 | 正常 | - | `internal\web\workflow\handler.go` 行 71 |
+| 流程详情 | `ticket:workflow:get` | 租户级 | 本级 | 正常 | - | `internal\web\workflow\handler.go` 行 75 |
 | 流程列表 | `ticket:workflow:view` | 租户级 | 本级 | 正常 | `iam:user:view` | `internal\web\workflow\handler.go` 行 55 |
 | 查询流程自动化节点 | `ticket:workflow:view_automation_nodes` | 租户级 | 本级 | 静默 (不暴露) | - | `internal\web\workflow\handler.go` 行 67 |
+| 查询引用执行单元/脚本的流程 | `ticket:workflow:view_automation_references` | 租户级 | 本级 | 静默 (不暴露) | - | `internal\web\workflow\handler.go` 行 71 |
 | 批量获取流程详情 | `ticket:workflow:view_by_ids` | 租户级 | 本级 | 静默 (不暴露) | - | `internal\web\workflow\handler.go` 行 63 |
 | 模糊检索流程模板 | `ticket:workflow:view_by_keyword` | 租户级 | 本级 | 静默 (不暴露) | - | `internal\web\workflow\handler.go` 行 59 |
 

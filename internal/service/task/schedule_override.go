@@ -66,7 +66,7 @@ func resolveTemplateScheduleOverride(override domain.ScheduleOverride, rules []d
 		if unit == "" {
 			return flowdsl.ScheduleConfig{}, fmt.Errorf("表单延迟覆盖缺少时间单位")
 		}
-		if _, durationErr := scheduleDuration(1, unit); durationErr != nil {
+		if _, durationErr := unit.Duration(); durationErr != nil {
 			return flowdsl.ScheduleConfig{}, durationErr
 		}
 		return flowdsl.ScheduleConfig{Type: flowdsl.ScheduleDelay, Source: source, Unit: unit}, nil
@@ -82,7 +82,7 @@ func resolveTemplateScheduleOverride(override domain.ScheduleOverride, rules []d
 			}
 		}
 		return flowdsl.ScheduleConfig{
-			Type: flowdsl.ScheduleAt, Source: source, Timezone: defaultScheduleTimezone,
+			Type: flowdsl.ScheduleAt, Source: source, Timezone: flowdsl.DefaultScheduleTimezone,
 		}, nil
 	default:
 		return flowdsl.ScheduleConfig{}, fmt.Errorf("不支持的模板调度类型: %s", override.Type)

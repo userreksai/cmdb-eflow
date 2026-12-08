@@ -51,6 +51,8 @@
         "value": "自动化任务执行"
       },
       "properties": {
+        "codebook_id": 1,
+        "runner_id": 1,
         "id": "linear-node-3",
         "name": "自动化任务执行"
       }

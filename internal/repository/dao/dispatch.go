@@ -34,6 +34,8 @@ type DispatchDAO interface {
 	ListAllByTemplateID(ctx context.Context, templateID int64) ([]Dispatch, error)
 	// ListByTemplateNode 获取运行时需要的节点规则，按显式优先级稳定排序。
 	ListByTemplateNode(ctx context.Context, templateID int64, nodeID string) ([]Dispatch, error)
+	// ListByRunner 查询引用指定执行单元的路由规则（删除执行单元前检查）。
+	ListByRunner(ctx context.Context, runnerID int64) ([]Dispatch, error)
 	// CountByTemplateId 统计模板路由规则总数。
 	CountByTemplateId(ctx context.Context, templateId int64) (int64, error)
 	// ExistsCondition 判断同一节点是否已经存在相同匹配条件。
@@ -110,6 +112,13 @@ func (g *gormDispatchDAO) ListByTemplateNode(ctx context.Context, templateID int
 		Where("template_id = ? AND automation_node_id = ?", templateID, nodeID).
 		Order("priority DESC, id ASC").
 		Find(&result).Error
+	return result, err
+}
+
+func (g *gormDispatchDAO) ListByRunner(ctx context.Context, runnerID int64) ([]Dispatch, error) {
+	var result []Dispatch
+	err := g.db.WithContext(ctx).Where("runner_id = ?", runnerID).Order("template_id ASC, id ASC").
+		Limit(500).Find(&result).Error
 	return result, err
 }
 

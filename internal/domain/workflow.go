@@ -269,6 +269,14 @@ type AutomationNodeRef struct {
 	RunnerID   int64  `json:"runner_id"`
 }
 
+// AutomationReference 引用某个执行单元或脚本的流程自动化节点
+type AutomationReference struct {
+	WorkflowID   int64  `json:"workflow_id"`
+	WorkflowName string `json:"workflow_name"`
+	NodeID       string `json:"node_id"`
+	NodeName     string `json:"node_name"`
+}
+
 // FormatFlowxProcessKey 生成标准的 FlowX 流程定义全局唯一 Key
 func FormatFlowxProcessKey(workflowID int64) string {
 	return fmt.Sprintf("wf_%d", workflowID)

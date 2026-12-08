@@ -184,7 +184,12 @@ type AutomationNodeConverter struct{}
 
 func (c *AutomationNodeConverter) Type() flowdsl.NodeType { return flowdsl.NodeAutoTask }
 
-func (c *AutomationNodeConverter) Convert(_ *ConvertContext, node *flowdsl.Node) (model.NodeSpec, error) {
+func (c *AutomationNodeConverter) Convert(ctx *ConvertContext, node *flowdsl.Node) (model.NodeSpec, error) {
+	if ctx != nil && ctx.Graph != nil {
+		if err := validateAutomationNode(ctx.Graph, node); err != nil {
+			return model.NodeSpec{}, err
+		}
+	}
 	name := lo.Ternary(strings.TrimSpace(node.Name) != "", node.Name, "自动化任务")
 
 	props := make(map[string]any)

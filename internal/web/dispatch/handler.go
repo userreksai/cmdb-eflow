@@ -60,6 +60,10 @@ func (h *Handler) PrivateRoutes(server *gin.Engine) {
 		Needs(permission.Template.ViewByWorkflowId).
 		Bind(ginx.B[SyncDispatchReq](h.Sync)),
 	)
+	g.POST("/list/by_runner", h.Define("查询引用执行单元的路由规则", "view_by_runner").
+		NoSync().
+		Bind(ginx.B[ListByRunnerReq](h.ListByRunner)),
+	)
 	g.POST("/list/by_template_id", h.Define("执行单元路由列表", "view").
 		Needs(permission.Template.Get, etaskperm.Runner.Ids, etaskperm.Runner.ViewExcludeCodebookId,
 			permission.Workflow.ViewAutomationNodes).
@@ -89,6 +93,17 @@ func (h *Handler) Delete(ctx *ginx.Context, req DeleteDispatchReq) (ginx.Result,
 		Msg:  "删除成功",
 		Data: id,
 	}, nil
+}
+
+// ListByRunner 删除执行单元前查询仍在引用它的路由规则
+func (h *Handler) ListByRunner(ctx *ginx.Context, req ListByRunnerReq) (ginx.Result, error) {
+	rts, err := h.svc.ListByRunner(ctx.Context, req.RunnerID)
+	if err != nil {
+		return handleDispatchError(err)
+	}
+	return ginx.Result{Msg: "success", Data: lo.Map(rts, func(src domain.Dispatch, _ int) Dispatch {
+		return h.toDispatchVo(src)
+	})}, nil
 }
 
 func (h *Handler) ListByTemplateId(ctx *ginx.Context, req ListByTemplateId) (ginx.Result, error) {

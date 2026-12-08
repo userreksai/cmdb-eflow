@@ -192,6 +192,9 @@ func (s *ticketService) CreateTicket(ctx context.Context, req domain.Ticket) err
 		return err
 	}
 	req.Data = data
+	if err = s.validateAutomationSchedules(ctx, req); err != nil {
+		return err
+	}
 
 	// 2. 持久化工单主表记录
 	ticketId, err := s.repo.CreateTicket(ctx, req)

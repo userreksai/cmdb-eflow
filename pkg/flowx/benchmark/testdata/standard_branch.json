@@ -66,6 +66,8 @@
         "value": "自动化配置同步"
       },
       "properties": {
+        "codebook_id": 1,
+        "runner_id": 1,
         "id": "branch-node-4",
         "name": "自动化配置同步"
       }

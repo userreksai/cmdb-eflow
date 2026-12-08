@@ -44,6 +44,12 @@ type AutomationNodesReq struct {
 	WorkflowId int64 `json:"workflow_id"`
 }
 
+// AutomationReferencesReq 查询引用指定执行单元或脚本的流程节点
+type AutomationReferencesReq struct {
+	RunnerID   int64 `json:"runner_id"`
+	CodebookID int64 `json:"codebook_id"`
+}
+
 type AutomationNodeVO struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`

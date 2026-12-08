@@ -237,6 +237,8 @@
         "value": "自动化-部署"
       },
       "properties": {
+        "codebook_id": 1,
+        "runner_id": 1,
         "id": "comprehensive-node-12",
         "name": "自动化-部署"
       }

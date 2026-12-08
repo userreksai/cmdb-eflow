@@ -152,7 +152,7 @@ func TestResolveRunnerRejectsDifferentCodebook(t *testing.T) {
 }
 
 func TestCalculateScheduledAt(t *testing.T) {
-	location, err := time.LoadLocation(defaultScheduleTimezone)
+	location, err := time.LoadLocation(flowdsl.DefaultScheduleTimezone)
 	require.NoError(t, err)
 	future := time.Now().In(location).Add(2 * time.Hour).Truncate(time.Second)
 	futureDate := time.Now().In(location).Add(24 * time.Hour).Format(localDateLayout)
@@ -180,17 +180,17 @@ func TestCalculateScheduledAt(t *testing.T) {
 				TemplateID: 10, Field: "delay"},
 		}}, input: domain.TaskArgs{"delay": 2}, templateID: 10, wantDelay: 48 * time.Hour},
 		{name: "模板日期字段指定执行时间", automation: flowdsl.AutoTaskConfig{Schedule: &flowdsl.ScheduleConfig{
-			Type: flowdsl.ScheduleAt, Timezone: defaultScheduleTimezone,
+			Type: flowdsl.ScheduleAt, Timezone: flowdsl.DefaultScheduleTimezone,
 			Source: flowdsl.ScheduleSource{Type: flowdsl.ScheduleSourceTemplateField,
 				TemplateID: 10, Field: "execute_at"},
 		}}, input: domain.TaskArgs{"execute_at": future.Format(localDateTimeLayout)}, templateID: 10, wantAt: future},
 		{name: "模板日期字段支持日期格式", automation: flowdsl.AutoTaskConfig{Schedule: &flowdsl.ScheduleConfig{
-			Type: flowdsl.ScheduleAt, Timezone: defaultScheduleTimezone,
+			Type: flowdsl.ScheduleAt, Timezone: flowdsl.DefaultScheduleTimezone,
 			Source: flowdsl.ScheduleSource{Type: flowdsl.ScheduleSourceTemplateField,
 				TemplateID: 10, Field: "execute_at"},
 		}}, input: domain.TaskArgs{"execute_at": futureDate}, templateID: 10, wantAt: parsedFutureDate},
 		{name: "组合模板日期与时间字段", automation: flowdsl.AutoTaskConfig{Schedule: &flowdsl.ScheduleConfig{
-			Type: flowdsl.ScheduleAt, Timezone: defaultScheduleTimezone,
+			Type: flowdsl.ScheduleAt, Timezone: flowdsl.DefaultScheduleTimezone,
 			Source: flowdsl.ScheduleSource{Type: flowdsl.ScheduleSourceTemplateField,
 				TemplateID: 10, Field: "execute_date", TimeField: "execute_time"},
 		}}, input: domain.TaskArgs{
@@ -198,7 +198,7 @@ func TestCalculateScheduledAt(t *testing.T) {
 			"execute_time": combinedFuture.Format(localTimeLayout),
 		}, templateID: 10, wantAt: combinedFuture},
 		{name: "组合日期时间拒绝空时间字段", automation: flowdsl.AutoTaskConfig{Schedule: &flowdsl.ScheduleConfig{
-			Type: flowdsl.ScheduleAt, Timezone: defaultScheduleTimezone,
+			Type: flowdsl.ScheduleAt, Timezone: flowdsl.DefaultScheduleTimezone,
 			Source: flowdsl.ScheduleSource{Type: flowdsl.ScheduleSourceTemplateField,
 				TemplateID: 10, Field: "execute_date", TimeField: "execute_time"},
 		}}, input: domain.TaskArgs{"execute_date": combinedFuture.Format(localDateLayout)},
@@ -230,7 +230,7 @@ func TestCalculateScheduledAt(t *testing.T) {
 }
 
 func TestApplyTemplateScheduleOverrideSupportsSharedWorkflow(t *testing.T) {
-	location, err := time.LoadLocation(defaultScheduleTimezone)
+	location, err := time.LoadLocation(flowdsl.DefaultScheduleTimezone)
 	require.NoError(t, err)
 	firstTime := time.Now().In(location).Add(2 * time.Hour).Truncate(time.Second)
 	secondTime := time.Now().In(location).Add(3 * time.Hour).Truncate(time.Second)
@@ -320,7 +320,7 @@ func TestApplyTemplateScheduleOverrideSupportsSharedWorkflow(t *testing.T) {
 	require.WithinDuration(t, time.Now().Add(15*time.Minute), time.UnixMilli(actualDelay), time.Second)
 
 	legacy := flowdsl.AutoTaskConfig{Schedule: &flowdsl.ScheduleConfig{
-		Type: flowdsl.ScheduleAt, Timezone: defaultScheduleTimezone,
+		Type: flowdsl.ScheduleAt, Timezone: flowdsl.DefaultScheduleTimezone,
 		Source: flowdsl.ScheduleSource{
 			Type: flowdsl.ScheduleSourceTemplateField, TemplateID: 30, Field: "old_at",
 		},

@@ -72,6 +72,10 @@ func (c *DefaultConverter) Convert(procKey, procName string, graph flowdsl.IGrap
 		nodeSpecs = append(nodeSpecs, spec)
 	}
 
+	if err := validateDefaultEdges(graph); err != nil {
+		return model.ProcessDefinition{}, err
+	}
+
 	// 4. 转换连线拓扑
 	edgeSpecs := ConvertEdges(graph.GetEdges())
 

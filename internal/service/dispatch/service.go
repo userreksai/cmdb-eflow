@@ -23,6 +23,8 @@ type Service interface {
 	ListByTemplateId(ctx context.Context, offset, limit int64, templateId int64) ([]domain.Dispatch, int64, error)
 	// ListByTemplateNode 获取运行时参与匹配的节点路由规则。
 	ListByTemplateNode(ctx context.Context, templateID int64, nodeID string) ([]domain.Dispatch, error)
+	// ListByRunner 查询引用指定执行单元的路由规则（删除执行单元前检查）。
+	ListByRunner(ctx context.Context, runnerID int64) ([]domain.Dispatch, error)
 	// ReplaceFromTemplate 用来源模板的规则完整替换目标模板规则。
 	ReplaceFromTemplate(ctx context.Context, targetTemplateID, sourceTemplateID int64) (int64, error)
 }
@@ -179,6 +181,13 @@ func (s *service) ListByTemplateId(ctx context.Context, offset, limit int64, tem
 		return ts, total, err
 	}
 	return ts, total, nil
+}
+
+func (s *service) ListByRunner(ctx context.Context, runnerID int64) ([]domain.Dispatch, error) {
+	if runnerID <= 0 {
+		return nil, nil
+	}
+	return s.repo.ListByRunner(ctx, runnerID)
 }
 
 func (s *service) ListByTemplateNode(ctx context.Context, templateID int64,

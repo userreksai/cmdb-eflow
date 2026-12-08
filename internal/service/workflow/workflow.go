@@ -32,6 +32,8 @@ type IWorkflowCoreService interface {
 	FindByKeyword(ctx context.Context, keyword string, offset, limit int64) ([]domain.Workflow, int64, error)
 	// GetAutomationNodes 获取工作流画布中的自动化节点及默认执行单元。
 	GetAutomationNodes(ctx context.Context, workflowId int64) ([]domain.AutomationNodeRef, error)
+	// FindAutomationReferences 查询引用指定执行单元或脚本的流程自动化节点（删除前检查）。
+	FindAutomationReferences(ctx context.Context, runnerID, codebookID int64) ([]domain.AutomationReference, error)
 	// FindInstanceFlow 获取流程实例运行时所绑定版本的流程定义，提供特定历史快照回溯与降级解析（支持指定历史引擎类型）
 	FindInstanceFlow(ctx context.Context, workflowID int64, processID, version int, engineType ...domain.EngineType) (domain.Workflow, error)
 	// GetHighlightedGraph 根据审批轨迹流转情况计算并点亮画布图

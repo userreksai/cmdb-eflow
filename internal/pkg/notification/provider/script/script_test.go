@@ -1,12 +1,12 @@
 package script
 
 import (
-	etaskclient "github.com/Duke1616/eflow/internal/client/etask"
 	"context"
 	"errors"
 	"strings"
 	"testing"
 
+	etaskclient "github.com/Duke1616/eflow/internal/client/etask"
 	"github.com/Duke1616/eflow/internal/domain"
 	"github.com/Duke1616/eflow/internal/pkg/notification"
 	"github.com/stretchr/testify/assert"

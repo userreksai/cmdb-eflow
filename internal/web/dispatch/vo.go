@@ -52,3 +52,8 @@ type SyncDispatchReq struct {
 type DeleteDispatchReq struct {
 	Id int64 `json:"id"`
 }
+
+// ListByRunnerReq 查询引用指定执行单元的路由规则
+type ListByRunnerReq struct {
+	RunnerID int64 `json:"runner_id"`
+}
