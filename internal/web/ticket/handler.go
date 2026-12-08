@@ -199,7 +199,12 @@ func (h *Handler) CreateTicket(ctx *ginx.Context, req CreateTicketReq) (ginx.Res
 		return systemErrorResult, err
 	}
 
-	err = h.svc.CreateTicket(ctx.Context, h.toDomain(req, username))
+	ticket := h.toDomain(req, username)
+	if ticket.IdempotencyKey == "" {
+		// 兼容通用约定：幂等键也可放在 Idempotency-Key 请求头
+		ticket.IdempotencyKey = ctx.GetHeader("Idempotency-Key")
+	}
+	err = h.svc.CreateTicket(ctx.Context, ticket)
 	if err != nil {
 		if res, errHandled := handleTaskOperationError(err); res.Code != 500 {
 			return res, errHandled
@@ -278,7 +283,8 @@ func handleTaskOperationError(err error) (ginx.Result, error) {
 		errors.Is(err, domain.ErrInvalidParameter),
 		errors.Is(err, engine.ErrInvalidParameter),
 		errors.Is(err, engine.ErrTaskNotFound),
-		errors.Is(err, withdrawalSvc.ErrInvalidRevokeReason):
+		errors.Is(err, withdrawalSvc.ErrInvalidRevokeReason),
+		errors.Is(err, ticketSvc.ValidationError):
 		return ginx.Result{Code: 400, Msg: err.Error()}, nil
 	case errors.Is(err, repository.ErrTicketNotFound):
 		return ginx.Result{Code: 404, Msg: "未找到关联工单信息"}, nil
@@ -580,12 +586,13 @@ func toVoPriorComments(comments []domain.PriorComment) []PriorCommentVO {
 
 func (h *Handler) toDomain(req CreateTicketReq, username string) domain.Ticket {
 	return domain.Ticket{
-		CreateBy:   username,
-		TemplateId: req.TemplateId,
-		WorkflowId: req.WorkflowId,
-		Data:       req.Data,
-		Status:     domain.START,
-		Provide:    domain.SYSTEM,
+		CreateBy:       username,
+		TemplateId:     req.TemplateId,
+		WorkflowId:     req.WorkflowId,
+		Data:           req.Data,
+		Status:         domain.START,
+		Provide:        domain.SYSTEM,
+		IdempotencyKey: req.IdempotencyKey,
 	}
 }
 

@@ -2,6 +2,9 @@ package repository
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
 
 	"github.com/Duke1616/eflow/internal/domain"
 	"github.com/Duke1616/eflow/internal/repository/dao"
@@ -12,6 +15,9 @@ import (
 
 // ErrTicketNotFound 工单记录不存在
 var ErrTicketNotFound = gorm.ErrRecordNotFound
+
+// ErrTicketDuplicated 幂等键重复：同一次提单已经创建过工单
+var ErrTicketDuplicated = dao.ErrTicketDuplicated
 
 // TicketRepository 工单数据访问仓库接口
 type TicketRepository interface {
@@ -233,6 +239,7 @@ func (repo *ticketRepository) toEntity(req domain.Ticket) dao.Ticket {
 		ProcessInstanceId:    instID,
 		ProcessInstanceKey:   instKey,
 		CreateBy:             req.CreateBy,
+		IdempotencyKey:       idempotencyDigest(req.CreateBy, req.IdempotencyKey),
 		ProcessStartError:    req.ProcessStartError,
 		ProcessStartAttempts: req.ProcessStartAttempts,
 		Data:                 sqlx.JsonField[domain.TicketData]{Val: req.Data, Valid: true},
@@ -294,4 +301,15 @@ func (repo *ticketRepository) toDomain(req dao.Ticket) domain.Ticket {
 			Channel:        domain.Channel(req.NotificationConf.Val.Channel),
 		},
 	}
+}
+
+// idempotencyDigest 幂等键按发起人隔离后取摘要：不同用户使用相同客户端键互不影响，且长度固定
+func idempotencyDigest(createBy, key string) *string {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return nil
+	}
+	sum := sha256.Sum256([]byte(createBy + "|" + key))
+	digest := hex.EncodeToString(sum[:])
+	return &digest
 }

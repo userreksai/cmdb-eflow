@@ -158,6 +158,7 @@ type Ticket struct {
 	NotificationConf     NotificationConf // 为支持告警自动转单等引入的外部通知媒介配置
 	LatestReject         *LatestReject    // 最近一次被驳回的快照信息（用于界面高亮警告）
 	FlowPolicy           FlowPolicy       // 工单所属工作流的流转与审批治理策略
+	IdempotencyKey       string           // 提单幂等键（客户端每次打开提单页生成），重复提交只生成一张工单
 }
 
 // LatestReject 工单最近一次被驳回的快照信息

@@ -177,10 +177,29 @@ func (s *ticketService) CreateTicket(ctx context.Context, req domain.Ticket) err
 	if err != nil {
 		return errs.NotFound("TEMPLATE_NOT_FOUND", "指定的工单模板不存在或已下线").WithCause(err)
 	}
+	// 流程以模板绑定的为准：请求里的 workflow_id 只用于校验，防止篡改请求换成其它流程而绕过模板配置的审批
+	if dTm.WorkflowId <= 0 {
+		return errs.BadRequest("TEMPLATE_WORKFLOW_UNBOUND", "工单模板未绑定流程，不能提单")
+	}
+	if req.WorkflowId > 0 && req.WorkflowId != dTm.WorkflowId {
+		return errs.BadRequest("TEMPLATE_WORKFLOW_MISMATCH", "提交的流程与工单模板绑定的流程不一致，请刷新页面后重试")
+	}
+	req.WorkflowId = dTm.WorkflowId
+
+	// 按模板表单定义做服务端校验，并只保留模板声明的字段
+	data, err := sanitizeTicketData(dTm.Rules, req.Data)
+	if err != nil {
+		return err
+	}
+	req.Data = data
 
 	// 2. 持久化工单主表记录
 	ticketId, err := s.repo.CreateTicket(ctx, req)
 	if err != nil {
+		if errors.Is(err, repository.ErrTicketDuplicated) {
+			// 重复提交：工单已创建且流程已在启动，直接视为成功
+			return nil
+		}
 		return fmt.Errorf("创建工单失败: %w", err)
 	}
 
@@ -304,6 +323,10 @@ func (s *ticketService) loadTaskContext(ctx context.Context, ticketId int64, tas
 	taskInfo, err := s.engine.GetTaskContext(ctx, ticket.Process.ResolveEngineType(), tID)
 	if err != nil {
 		return nil, fmt.Errorf("获取任务明细失败: %w", err)
+	}
+	// 任务必须属于该工单的流程实例：防止用自己的任务 ID 配合他人的工单 ID，把表单字段写进别人的工单
+	if !ticket.Process.IsBound() || taskInfo.ProcessInstanceID.String() != ticket.Process.InstanceID.String() {
+		return nil, errs.Forbidden("TASK_TICKET_MISMATCH", fmt.Sprintf("任务 %s 不属于工单 %d", taskId, ticketId))
 	}
 
 	return &operableTaskContext{

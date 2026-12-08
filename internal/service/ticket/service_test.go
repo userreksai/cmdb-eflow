@@ -636,10 +636,11 @@ func TestTicketService_Transfer(t *testing.T) {
 				repo.EXPECT().Detail(gomock.Any(), int64(1001)).Return(defaultEasyTicket, nil).AnyTimes()
 				dispatcher := enginemocks.NewMockIEngine(ctrl)
 				dispatcher.EXPECT().GetTaskContext(gomock.Any(), domain.EngineTypeEasyFlow, domain.NewID("302")).Return(domain.TaskContext{
-					EngineType: domain.EngineTypeEasyFlow,
-					TaskID:     domain.NewID(302),
-					Assignee:   "auditor1",
-					IsFinished: false,
+					EngineType:        domain.EngineTypeEasyFlow,
+					TaskID:            domain.NewID(302),
+					ProcessInstanceID: domain.NewID(1),
+					Assignee:          "auditor1",
+					IsFinished:        false,
 				}, nil)
 				return repo, dispatcher
 			},
@@ -656,10 +657,11 @@ func TestTicketService_Transfer(t *testing.T) {
 				repo.EXPECT().Detail(gomock.Any(), int64(1001)).Return(defaultFlowxTicket, nil).AnyTimes()
 				dispatcher := enginemocks.NewMockIEngine(ctrl)
 				dispatcher.EXPECT().GetTaskContext(gomock.Any(), domain.EngineTypeFlowx, domain.NewID("303")).Return(domain.TaskContext{
-					EngineType: domain.EngineTypeFlowx,
-					TaskID:     domain.NewID("303"),
-					Assignee:   "auditor1",
-					IsFinished: false,
+					EngineType:        domain.EngineTypeFlowx,
+					TaskID:            domain.NewID("303"),
+					ProcessInstanceID: domain.NewID("proc_1"),
+					Assignee:          "auditor1",
+					IsFinished:        false,
 				}, nil)
 				dispatcher.EXPECT().Transfer(gomock.Any(), domain.TaskTransferReq{
 					EngineType:  domain.EngineTypeFlowx,
@@ -754,7 +756,7 @@ func TestTicketService_GetTaskFormConfig(t *testing.T) {
 
 				dispatcher.EXPECT().GetTaskContext(gomock.Any(), domain.EngineTypeEasyFlow, domain.NewID("302")).Return(domain.TaskContext{
 					TaskID:            domain.NewID("302"),
-					ProcessInstanceID: domain.NewID(3),
+					ProcessInstanceID: domain.NewID(1),
 					ProcessID:         10,
 					ProcessVersion:    1,
 					NodeID:            "node-non-exist",
@@ -788,7 +790,7 @@ func TestTicketService_GetTaskFormConfig(t *testing.T) {
 
 				dispatcher.EXPECT().GetTaskContext(gomock.Any(), domain.EngineTypeEasyFlow, domain.NewID("303")).Return(domain.TaskContext{
 					TaskID:            domain.NewID("303"),
-					ProcessInstanceID: domain.NewID(4),
+					ProcessInstanceID: domain.NewID(1),
 					ProcessID:         10,
 					ProcessVersion:    1,
 					NodeID:            "node-audit",
@@ -834,7 +836,7 @@ func TestTicketService_GetTaskFormConfig(t *testing.T) {
 
 				dispatcher.EXPECT().GetTaskContext(gomock.Any(), domain.EngineTypeEasyFlow, domain.NewID("304")).Return(domain.TaskContext{
 					TaskID:            domain.NewID("304"),
-					ProcessInstanceID: domain.NewID(4),
+					ProcessInstanceID: domain.NewID(1),
 					ProcessID:         10,
 					ProcessVersion:    1,
 					NodeID:            "node-algo",

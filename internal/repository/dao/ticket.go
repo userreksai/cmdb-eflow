@@ -15,12 +15,14 @@ import (
 	"github.com/samber/lo"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	mysqlDriver "github.com/go-sql-driver/mysql"
 )
 
 // Ticket 工单记录实体
 type Ticket struct {
 	Id                   int64                             `gorm:"primaryKey;column:id;type:bigint;autoIncrement;comment:'工单自增ID'"`
-	TenantID             int64                             `gorm:"column:tenant_id;type:bigint;not null;index;comment:'多租户隔离标识'"`
+	TenantID             int64                             `gorm:"column:tenant_id;type:bigint;not null;index;uniqueIndex:uk_tenant_idempotency,priority:1;comment:'多租户隔离标识'"`
 	BizID                int64                             `gorm:"column:biz_id;type:bigint;index;comment:'关联业务场景ID'"`
 	Key                  string                            `gorm:"column:key;type:varchar(64);index;comment:'工单业务唯一单据号Key'"`
 	TemplateId           int64                             `gorm:"column:template_id;type:bigint;not null;index;comment:'绑定工单模板ID'"`
@@ -39,6 +41,8 @@ type Ticket struct {
 	ProcessStartError    string                            `gorm:"column:process_start_error;type:varchar(1000);not null;default:'';comment:'流程启动失败原因'"`
 	ProcessStartAttempts int                               `gorm:"column:process_start_attempts;type:int;not null;default:0;comment:'流程启动尝试次数'"`
 	Utime                int64                             `gorm:"column:utime;type:bigint;comment:'最近修改时间(毫秒)'"`
+	// IdempotencyKey 提单幂等键（发起人 + 客户端幂等键的摘要）；为空时存 NULL，不参与唯一约束
+	IdempotencyKey *string `gorm:"column:idempotency_key;type:varchar(64);uniqueIndex:uk_tenant_idempotency,priority:2;comment:'提单幂等键'"`
 }
 
 // NotificationConf 工单相关的通知模板与参数配置
@@ -54,6 +58,8 @@ type TicketDAO interface {
 	CreateBizTicket(ctx context.Context, ticket Ticket) (Ticket, error)
 	// CreateTicket 在 DB 中物理持久化一条基础工单并返回自增主键 ID
 	CreateTicket(ctx context.Context, req Ticket) (int64, error)
+	// FindByIdempotencyKey 按幂等键查找工单（当前租户）
+	FindByIdempotencyKey(ctx context.Context, key string) (Ticket, error)
 	// DetailByProcessInstId 依据绑定的工作流引擎流程实例 ID 从物理表获取单据
 	DetailByProcessInstId(ctx context.Context, instanceId int) (Ticket, error)
 	// DetailByProcessInstKey 依据绑定的工作流引擎流程实例全局唯一 Key 从物理表获取单据
@@ -122,7 +128,29 @@ func (g *gormTicketDAO) CreateTicket(ctx context.Context, req Ticket) (int64, er
 	now := time.Now().UnixMilli()
 	req.Ctime, req.Utime = now, now
 	err := g.db.WithContext(ctx).Create(&req).Error
+	if err != nil && isDuplicateKey(err) && req.IdempotencyKey != nil {
+		// 并发重复提交：唯一索引拦截后返回已有工单
+		existing, findErr := g.FindByIdempotencyKey(ctx, *req.IdempotencyKey)
+		if findErr == nil {
+			return existing.Id, ErrTicketDuplicated
+		}
+	}
 	return req.Id, err
+}
+
+func (g *gormTicketDAO) FindByIdempotencyKey(ctx context.Context, key string) (Ticket, error) {
+	var res Ticket
+	err := g.db.WithContext(ctx).Where("idempotency_key = ?", key).First(&res).Error
+	return res, err
+}
+
+// ErrTicketDuplicated 幂等键重复：工单已创建过
+var ErrTicketDuplicated = errors.New("工单已提交，请勿重复提交")
+
+// isDuplicateKey 判断是否为 MySQL 唯一键冲突（1062）
+func isDuplicateKey(err error) bool {
+	var me *mysqlDriver.MySQLError
+	return errors.As(err, &me) && me.Number == 1062
 }
 
 func (g *gormTicketDAO) DetailByProcessInstId(ctx context.Context, instanceId int) (Ticket, error) {

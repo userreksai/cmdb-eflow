@@ -15,6 +15,8 @@ type CreateTicketReq struct {
 	TemplateId int64                  `json:"template_id"`
 	WorkflowId int64                  `json:"workflow_id"`
 	Data       map[string]interface{} `json:"data"`
+	// IdempotencyKey 客户端每次打开提单页生成的幂等键：重复点击、网络重试只生成一张工单
+	IdempotencyKey string `json:"idempotency_key"`
 }
 
 type DetailProcessInstIdReq struct {
