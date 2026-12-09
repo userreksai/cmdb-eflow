@@ -12,7 +12,9 @@ web:
   port: 8005
 
 mysql:
-  dsn: "<user>:<password>@tcp(<host>:3306)/eflow?charset=utf8mb4&collation=utf8mb4_general_ci&parseTime=True&loc=Local&timeout=1s&readTimeout=3s&writeTimeout=3s&multiStatements=true&interpolateParams=true"
+  # 不要加 interpolateParams=true：驱动会把 []byte 参数拼成 _binary'...'，
+  # MySQL 8 写入 JSON 列时报 Error 3144（Cannot create a JSON value from a string with CHARACTER SET 'binary'）
+  dsn: "<user>:<password>@tcp(<host>:3306)/eflow?charset=utf8mb4&collation=utf8mb4_general_ci&parseTime=True&loc=Local&timeout=1s&readTimeout=3s&writeTimeout=3s&multiStatements=true"
 
 kafka:
   network: tcp
