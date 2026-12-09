@@ -17,6 +17,7 @@ import (
 	"github.com/Duke1616/eflow/internal/repository/dao"
 	"github.com/Duke1616/eflow/internal/service/channel"
 	"github.com/Duke1616/eflow/internal/service/dispatch"
+	"github.com/Duke1616/eflow/internal/service/dryrun"
 	"github.com/Duke1616/eflow/internal/service/engine/easyflow"
 	"github.com/Duke1616/eflow/internal/service/notification/strategy"
 	"github.com/Duke1616/eflow/internal/service/notification/strategy/automation"
@@ -92,7 +93,8 @@ func InitApp() (*App, error) {
 	}
 	notifier := taskalert.NewNotifier(notificationSender, ticketService, workflowService, userServiceClient)
 	taskService := task.NewTaskService(taskRepository, taskAttemptRepository, iEngine, workflowService, ticketService, dispatchService, service, client2, iUserClient, notifier)
-	taskHandler := task2.NewHandler(taskService)
+	dryrunService := dryrun.NewService(client2)
+	taskHandler := task2.NewHandler(taskService, dryrunService)
 	ticketRatingDAO := dao.NewTicketRatingDAO(db)
 	ticketRatingRepository := repository.NewTicketRatingRepository(ticketRatingDAO)
 	ratingService := rating.NewService(ticketRepository, ticketRatingRepository)

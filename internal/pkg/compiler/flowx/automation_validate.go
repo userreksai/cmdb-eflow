@@ -8,7 +8,7 @@ import (
 )
 
 // reservedOutputKeys 运行时注入脚本入参的系统变量，输出变量名不能与之同名
-var reservedOutputKeys = []string{"ticket_id", "process_inst_id", "user_info"}
+var reservedOutputKeys = flowdsl.SystemInputKeys
 
 // validateAutomationNode 发布时校验自动化节点配置，避免运行时才阻塞或撤回时整单失败
 func validateAutomationNode(graph flowdsl.IGraph, node *flowdsl.Node) error {
@@ -20,6 +20,9 @@ func validateAutomationNode(graph flowdsl.IGraph, node *flowdsl.Node) error {
 		return fmt.Errorf("自动化节点「%s」未选择默认执行单元（动态路由未命中时使用）", node.Name)
 	}
 	if err := cfg.ValidateExecutionPolicy(); err != nil {
+		return fmt.Errorf("自动化节点「%s」: %w", node.Name, err)
+	}
+	if err := cfg.ValidateInputFields(); err != nil {
 		return fmt.Errorf("自动化节点「%s」: %w", node.Name, err)
 	}
 	if err := validateCompensationNode(graph, node, cfg.CompensationNodeID); err != nil {

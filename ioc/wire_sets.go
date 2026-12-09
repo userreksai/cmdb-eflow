@@ -17,6 +17,7 @@ import (
 	"github.com/Duke1616/eflow/internal/repository/dao"
 	channelSvc "github.com/Duke1616/eflow/internal/service/channel"
 	dispatchSvc "github.com/Duke1616/eflow/internal/service/dispatch"
+	"github.com/Duke1616/eflow/internal/service/dryrun"
 	easyflowDrv "github.com/Duke1616/eflow/internal/service/engine/easyflow"
 	"github.com/Duke1616/eflow/internal/service/engine/easyflow/hook"
 	flowxHook "github.com/Duke1616/eflow/internal/service/engine/flowx/hook"
@@ -90,6 +91,7 @@ var (
 		taskalert.NewNotifier,
 		wire.Bind(new(taskSvc.AttentionNotifier), new(*taskalert.Notifier)),
 		task.NewHandler,
+		dryrun.NewService,
 	)
 
 	WithdrawalSet = wire.NewSet(

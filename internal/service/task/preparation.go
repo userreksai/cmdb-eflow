@@ -59,6 +59,8 @@ func (s *taskService) prepareAttempt(ctx context.Context,
 	s.attachUpstreamOutputs(ctx, task, prepared.graph, prepared.input)
 	prepared.input["ticket_id"] = task.TicketID
 	prepared.input["process_inst_id"] = task.InstanceID.String()
+	// 节点配置了入参白名单时只把声明的字段传给脚本（路由与执行计划仍按完整工单数据判断）
+	prepared.input = domain.TaskArgs(prepared.automation.SelectInputs(prepared.input))
 	return decision, prepared.input, nil
 }
 

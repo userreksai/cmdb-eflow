@@ -198,6 +198,9 @@ type AutoTaskConfig struct {
 	OnFailure string `json:"on_failure,omitempty"`
 	// CompensateFailed 撤回时本节点执行失败（可能已执行一半）也触发补偿；默认只补偿执行成功的节点
 	CompensateFailed bool `json:"compensate_failed,omitempty"`
+	// InputFields 传给脚本的工单字段白名单（类似 GitHub Actions 的 with 入参）：为空时传入全部表单字段（兼容旧流程），
+	// 配置后只传列出的字段与上游节点输出键；ticket_id / process_inst_id / user_info 等系统变量始终传入
+	InputFields []string `json:"input_fields,omitempty"`
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

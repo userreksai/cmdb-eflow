@@ -65,6 +65,8 @@ var Manager = struct {
 // Task 工单中心/自动化任务
 var Task = struct {
 	Module       string
+	DryRun       string // 试运行脚本 [租户级]
+	DryRunResult string // 查看试运行结果 [租户级]
 	Logs         string // 执行尝试日志 [租户级 · 静默]
 	Retry        string // 重试自动化任务 [租户级]
 	Skip         string // 跳过自动化任务 [租户级]
@@ -73,6 +75,8 @@ var Task = struct {
 	ViewAttempts string // 执行尝试列表 [租户级]
 }{
 	Module:       "ticket:task",
+	DryRun:       "ticket:task:dry_run",
+	DryRunResult: "ticket:task:dry_run_result",
 	Logs:         "ticket:task:logs",
 	Retry:        "ticket:task:retry",
 	Skip:         "ticket:task:skip",

@@ -102,3 +102,33 @@ type LogsResp struct {
 	Logs  []ExecutionLog `json:"logs"`
 	MaxID int64          `json:"max_id"`
 }
+
+// DryRunReq 脚本试运行请求
+type DryRunReq struct {
+	CodebookID          int64          `json:"codebook_id"`
+	RunnerID            int64          `json:"runner_id"`
+	Args                map[string]any `json:"args"`
+	MaxExecutionSeconds int64          `json:"max_execution_seconds"`
+}
+
+// DryRunResp 试运行已提交
+type DryRunResp struct {
+	RequestID       string `json:"request_id"`
+	ExecutionID     int64  `json:"execution_id"`
+	CodebookVersion int64  `json:"codebook_version"`
+}
+
+// DryRunResultReq 查询试运行结果
+type DryRunResultReq struct {
+	ExecutionID int64 `json:"execution_id"`
+	MinID       int64 `json:"min_id"`
+}
+
+// DryRunResultResp 试运行状态、输出与增量日志
+type DryRunResultResp struct {
+	Status   string         `json:"status"`
+	Finished bool           `json:"finished"`
+	Output   string         `json:"output"`
+	Logs     []ExecutionLog `json:"logs"`
+	MaxID    int64          `json:"max_id"`
+}

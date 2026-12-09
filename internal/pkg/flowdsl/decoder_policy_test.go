@@ -49,3 +49,12 @@ func TestDecodeAutoTaskExecutionPolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestDecodeAutoTaskInputFields(t *testing.T) {
+	node := &Node{ID: "auto-1", Type: NodeAutoTask}
+	decodeNodePayload([]byte(`{"codebook_id":1,"runner_id":2,"input_fields":["env","app"]}`), node)
+	cfg, ok := node.AsAutoTask()
+	require.True(t, ok)
+	assert.Equal(t, []string{"env", "app"}, cfg.InputFields)
+	assert.True(t, cfg.HasInputAllowlist())
+}

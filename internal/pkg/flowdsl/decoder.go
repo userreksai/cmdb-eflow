@@ -126,6 +126,7 @@ type rawAutoProp struct {
 	RetryMax            int             `json:"retry_max"`
 	OnFailure           string          `json:"on_failure"`
 	CompensateFailed    bool            `json:"compensate_failed"`
+	InputFields         []string        `json:"input_fields"`
 
 	// 历史遗留定时调度字段
 	IsTiming      bool   `json:"is_timing"`
@@ -149,6 +150,7 @@ func (p *rawAutoProp) toAutoTaskConfig() *AutoTaskConfig {
 		RetryMax:            p.RetryMax,
 		OnFailure:           p.OnFailure,
 		CompensateFailed:    p.CompensateFailed,
+		InputFields:         p.InputFields,
 	}
 
 	if cfg.Schedule != nil {

@@ -8,6 +8,7 @@ import (
 	etaskclient "github.com/Duke1616/eflow/internal/client/etask"
 	"github.com/Duke1616/eflow/internal/domain"
 	"github.com/Duke1616/eflow/internal/errs"
+	"github.com/Duke1616/eflow/internal/service/dryrun"
 	taskSvc "github.com/Duke1616/eflow/internal/service/task"
 	"github.com/Duke1616/eflow/pkg/contract/model"
 	"github.com/Duke1616/eflow/pkg/contract/permission"
@@ -28,11 +29,12 @@ const (
 type Handler struct {
 	capability.IRegistry
 	svc taskSvc.Service
+	dryRun dryrun.Service
 }
 
 // NewHandler 创建自动化任务 HTTP Handler。
-func NewHandler(svc taskSvc.Service) *Handler {
-	return &Handler{svc: svc,
+func NewHandler(svc taskSvc.Service, dryRun dryrun.Service) *Handler {
+	return &Handler{svc: svc, dryRun: dryRun,
 		IRegistry: capability.NewRegistry("ticket", "task", "工单中心/自动化任务")}
 }
 
@@ -64,6 +66,12 @@ func (h *Handler) PrivateRoutes(server *gin.Engine) {
 	group.POST("/attempt/logs", h.Define("执行尝试日志", "logs").
 		NoSync().
 		Bind(ginx.B[LogsReq](h.Logs)))
+
+	// 脚本库试运行：真实执行一次脚本（不关联工单），需单独授权
+	group.POST("/dry_run", h.Define("试运行脚本", "dry_run").
+		Bind(ginx.B[DryRunReq](h.DryRun)))
+	group.POST("/dry_run/result", h.Define("查看试运行结果", "dry_run_result").
+		Bind(ginx.B[DryRunResultReq](h.DryRunResult)))
 }
 func (h *Handler) ListTask(ctx *ginx.Context, req ListTaskReq) (ginx.Result, error) {
 	if err := normalizePage(&req.Page); err != nil {
@@ -168,6 +176,44 @@ func (h *Handler) Logs(ctx *ginx.Context, req LogsReq) (ginx.Result, error) {
 		return ExecutionLog{ID: log.ID, Time: log.Time, Content: log.Content}
 	})
 	return ginx.Result{Msg: "success", Data: LogsResp{Logs: result, MaxID: maxID}}, nil
+}
+
+// DryRun 提交脚本试运行
+func (h *Handler) DryRun(ctx *ginx.Context, req DryRunReq) (ginx.Result, error) {
+	started, err := h.dryRun.Start(ctx, dryrun.Request{
+		CodebookID: req.CodebookID, RunnerID: req.RunnerID, Args: req.Args,
+		MaxExecutionSeconds: req.MaxExecutionSeconds,
+	})
+	if err != nil {
+		return handleDryRunError(err)
+	}
+	return ginx.Result{Msg: "success", Data: DryRunResp{
+		RequestID: started.RequestID, ExecutionID: started.ExecutionID, CodebookVersion: started.CodebookVersion,
+	}}, nil
+}
+
+// DryRunResult 查询试运行状态与增量日志
+func (h *Handler) DryRunResult(ctx *ginx.Context, req DryRunResultReq) (ginx.Result, error) {
+	if req.MinID < 0 {
+		return invalidParameterResult(fmt.Errorf("日志游标非法")), nil
+	}
+	result, err := h.dryRun.Result(ctx, req.ExecutionID, req.MinID)
+	if err != nil {
+		return handleDryRunError(err)
+	}
+	return ginx.Result{Msg: "success", Data: DryRunResultResp{
+		Status: result.Status, Finished: result.Finished, Output: result.Output, MaxID: result.MaxLogID,
+		Logs: lo.Map(result.Logs, func(log etaskclient.ExecutionLog, _ int) ExecutionLog {
+			return ExecutionLog{ID: log.ID, Time: log.Time, Content: log.Content}
+		}),
+	}}, nil
+}
+
+func handleDryRunError(err error) (ginx.Result, error) {
+	if errors.Is(err, dryrun.ErrInvalidRequest) || errors.Is(err, dryrun.ErrRunnerMismatch) || errors.Is(err, etaskclient.ErrRejected) {
+		return invalidParameterResult(err), nil
+	}
+	return systemErrorResult, err
 }
 
 func normalizePage(page *Page) error {

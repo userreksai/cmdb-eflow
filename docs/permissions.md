@@ -5,7 +5,7 @@
 > 💡 **联动包含机制**：当为角色分配某项操作权限时，系统将**自动附带拥有**其“联动包含”中的权限，无需管理员手动重复勾选（例如：勾选“修改用户”会自动附带拥有“用户详情”权限）。
 
 - **受控业务模块数**: 5
-- **受控权限点总数**: 54
+- **受控权限点总数**: 56
 
 
 ## 模块: 工单模板/执行单元路由 (`dispatch`)
@@ -48,7 +48,7 @@
 | 流转时间线 | `ticket:manager:timeline` | 租户级 | 本级 | 正常 | - | `internal\web\ticket\handler.go` 行 75 |
 | 所有待办工单 | `ticket:manager:todo` | 租户级 | 本级 | 正常 | 批量获取模板详情 · `ticket:template:view_by_ids`<br>工单详情 · `ticket:manager:get` | `internal\web\ticket\handler.go` 行 80 |
 | 转交审批人 | `ticket:manager:transfer` | 租户级 | 本级 | 正常 | `iam:user:view` | `internal\web\ticket\handler.go` 行 112 |
-| 关联自动化任务 | `ticket:manager:view_tasks` | 租户级 | 跨域 (task) | 正常 | - | `internal\web\task\handler.go` 行 45 |
+| 关联自动化任务 | `ticket:manager:view_tasks` | 租户级 | 跨域 (task) | 正常 | - | `internal\web\task\handler.go` 行 47 |
 
 ---
 
@@ -60,12 +60,14 @@
 
 | 操作名称 | 完整权限码 | 作用域 | 归属类型 | 暴露状态 | 联动包含权限 | 宿主源码位置 |
 |:---|:---|:---|:---|:---|:---|:---|
-| 执行尝试日志 | `ticket:task:logs` | 租户级 | 本级 | 静默 (不暴露) | - | `internal\web\task\handler.go` 行 64 |
-| 重试自动化任务 | `ticket:task:retry` | 租户级 | 本级 | 正常 | - | `internal\web\task\handler.go` 行 51 |
-| 跳过自动化任务 | `ticket:task:skip` | 租户级 | 本级 | 正常 | - | `internal\web\task\handler.go` 行 57 |
-| 强制终止自动化任务 | `ticket:task:terminate` | 租户级 | 本级 | 正常 | - | `internal\web\task\handler.go` 行 54 |
-| 自动化任务列表 | `ticket:task:view` | 租户级 | 本级 | 正常 | - | `internal\web\task\handler.go` 行 42 |
-| 执行尝试列表 | `ticket:task:view_attempts` | 租户级 | 本级 | 正常 | 执行尝试日志 · `ticket:task:logs`<br>`task:manager:logs` | `internal\web\task\handler.go` 行 60 |
+| 试运行脚本 | `ticket:task:dry_run` | 租户级 | 本级 | 正常 | - | `internal\web\task\handler.go` 行 71 |
+| 查看试运行结果 | `ticket:task:dry_run_result` | 租户级 | 本级 | 正常 | - | `internal\web\task\handler.go` 行 73 |
+| 执行尝试日志 | `ticket:task:logs` | 租户级 | 本级 | 静默 (不暴露) | - | `internal\web\task\handler.go` 行 66 |
+| 重试自动化任务 | `ticket:task:retry` | 租户级 | 本级 | 正常 | - | `internal\web\task\handler.go` 行 53 |
+| 跳过自动化任务 | `ticket:task:skip` | 租户级 | 本级 | 正常 | - | `internal\web\task\handler.go` 行 59 |
+| 强制终止自动化任务 | `ticket:task:terminate` | 租户级 | 本级 | 正常 | - | `internal\web\task\handler.go` 行 56 |
+| 自动化任务列表 | `ticket:task:view` | 租户级 | 本级 | 正常 | - | `internal\web\task\handler.go` 行 44 |
+| 执行尝试列表 | `ticket:task:view_attempts` | 租户级 | 本级 | 正常 | 执行尝试日志 · `ticket:task:logs`<br>`task:manager:logs` | `internal\web\task\handler.go` 行 62 |
 
 ---
 
